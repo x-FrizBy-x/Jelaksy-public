@@ -51,6 +51,14 @@ export default function ProjectChat({
     });
   const router = useRouter();
   const autoPromptStarted = useRef(false);
+  const conversationRef = useRef<HTMLDivElement>(null);
+
+  // Keep the newest message in view: on load, when a message is sent, and when the reply lands.
+  // Scrolls only the conversation box (scrollIntoView would also move the page).
+  useEffect(() => {
+    const box = conversationRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [messages.length, pendingMessage, sending]);
 
   const sendMessage = useCallback(async (message: string) => {
     const content = message.trim();
@@ -219,7 +227,7 @@ export default function ProjectChat({
             </div>
           </div>
 
-          <div className={styles.conversation} aria-live="polite">
+          <div className={styles.conversation} aria-live="polite" ref={conversationRef}>
             {messages.length === 0 && pendingMessage === null ? (
               <div className={styles.welcomeMessage}>
                 <span className={styles.welcomeGlyph} aria-hidden="true" />
