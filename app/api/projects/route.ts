@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/api";
+import { PLAN_LIMITS } from "@/lib/plans";
 import {
   MAX_PROJECT_DESCRIPTION_LENGTH,
   MAX_PROJECT_NAME_LENGTH,
@@ -81,13 +82,34 @@ export async function POST(request: Request) {
       );
     }
 
-    const project = await prisma.project.create({
-      data: {
-        name,
-        description,
-        ownerId: user.id,
-      },
+    const { maxProjects } = PLAN_LIMITS[user.plan];
+
+    // Locking the user row serializes concurrent creates, so parallel
+    // requests can't both pass the count check.
+    const project = await prisma.$transaction(async (tx) => {
+      if (maxProjects !== null) {
+        await tx.$executeRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+        const count = await tx.project.count({ where: { ownerId: user.id } });
+        if (count >= maxProjects) return null;
+      }
+
+      return tx.project.create({
+        data: {
+          name,
+          description,
+          ownerId: user.id,
+        },
+      });
     });
+
+    if (!project) {
+      return NextResponse.json(
+        {
+          error: `Your ${user.plan} plan allows up to ${maxProjects} projects. Delete a project or upgrade your plan to create more.`,
+        },
+        { status: 403 }
+      );
+    }
 
     return NextResponse.json(project, { status: 201 });
   } 
