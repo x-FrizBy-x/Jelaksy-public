@@ -464,6 +464,7 @@
   font: inherit;
   font-size: 0.82rem;
   text-align: left;
+  white-space: nowrap;
   cursor: pointer;
 }
 
