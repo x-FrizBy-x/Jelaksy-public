@@ -72,7 +72,7 @@ const modelResult = {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("OPENAI_API_KEY", "test-key");
-  getCurrentUser.mockResolvedValue({ id: 1 });
+  getCurrentUser.mockResolvedValue({ id: 1, plan: "Pro" });
   findFirst.mockResolvedValue(storedProject);
   reserveChatUsage.mockResolvedValue(77);
   releaseChatUsage.mockResolvedValue(undefined);
@@ -104,6 +104,7 @@ describe("POST /api/projects/[id]/chat", () => {
     reserveChatUsage.mockResolvedValue(null);
     const response = await POST(request(message), context);
     expect(response.status).toBe(429);
+    expect(reserveChatUsage).toHaveBeenCalledWith(1, "Pro");
     expect(invoke).not.toHaveBeenCalled();
   });
 

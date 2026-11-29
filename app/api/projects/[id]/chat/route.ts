@@ -63,7 +63,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     return NextResponse.json({ error: "Message is invalid" }, { status: 400 });
   }
 
-  const usageId = await reserveChatUsage(user.id);
+  const usageId = await reserveChatUsage(user.id, user.plan);
   if (usageId === null) {
     return NextResponse.json(
       { error: "You've reached your usage limit for now. Please try again later." },

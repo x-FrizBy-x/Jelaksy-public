@@ -19,20 +19,20 @@ import PlanetMark, {ArrowIcon} from "@/components/objects";
 				name: "Basic",
 				price: "$0",
 				description: "Free forever. A focused starting point for your next idea.",
-				features: ["2 active projects", "AI-generated phased roadmaps", "Standard AI chat allowance"],
+				features: ["Up to 2 projects", "AI-generated phased roadmaps", "Standard AI chat allowance"],
 			},
 			{
 				name: "Pro",
 				price: "$20",
 				description: "More room to turn ambitious ideas into reality.",
-				features: ["10 active projects", "5x the AI chat allowance", "Priority response speed"],
+				features: ["Up to 10 projects", "AI-generated phased roadmaps", "5x the AI chat allowance"],
 				featured: true,
 			},
 			{
 				name: "Ultra",
 				price: "$50",
 				description: "The complete toolkit for building without limits.",
-				features: ["Unlimited projects", "20x the AI chat allowance", "Fastest models and priority support"],
+				features: ["Unlimited projects", "AI-generated phased roadmaps", "20x the AI chat allowance"],
 			},
 		],
 		Business: [

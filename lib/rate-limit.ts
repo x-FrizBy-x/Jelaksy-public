@@ -1,5 +1,8 @@
+import type { UserPlan } from "@/app/generated/prisma/client";
+import { PLAN_LIMITS } from "@/lib/plans";
 import { prisma } from "@/lib/prisma";
 
+// Base (Basic plan) limits; other plans scale both by their chatMultiplier.
 export const CHAT_TOKEN_BUDGET = 200_000;
 export const CHAT_WINDOW_SECONDS = 6 * 60 * 60;
 // Loose backstop so zero-token or failing calls can't be retried forever.
@@ -10,7 +13,11 @@ export const CHAT_RESERVED_TOKENS = 4000;
 // Sliding window: a user's spend is the sum of their ChatUsage rows from the
 // last CHAT_WINDOW_SECONDS. Reserving is a single statement, so in-flight
 // calls already count against the budget.
-export async function reserveChatUsage(userId: number) {
+export async function reserveChatUsage(userId: number, plan: UserPlan) {
+  const { chatMultiplier } = PLAN_LIMITS[plan];
+  const tokenBudget = CHAT_TOKEN_BUDGET * chatMultiplier;
+  const maxRequests = CHAT_MAX_REQUESTS * chatMultiplier;
+
   await prisma.$executeRaw`
     DELETE FROM "ChatUsage"
     WHERE "userId" = ${userId}
@@ -24,12 +31,12 @@ export async function reserveChatUsage(userId: number) {
       SELECT COALESCE(SUM("tokens"), 0) FROM "ChatUsage"
       WHERE "userId" = ${userId}
         AND "createdAt" > NOW() - make_interval(secs => ${CHAT_WINDOW_SECONDS}::double precision)
-    ) < ${CHAT_TOKEN_BUDGET}
+    ) < ${tokenBudget}
     AND (
       SELECT COUNT(*) FROM "ChatUsage"
       WHERE "userId" = ${userId}
         AND "createdAt" > NOW() - make_interval(secs => ${CHAT_WINDOW_SECONDS}::double precision)
-    ) < ${CHAT_MAX_REQUESTS}
+    ) < ${maxRequests}
     RETURNING "id"
   `;
 
