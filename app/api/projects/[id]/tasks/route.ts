@@ -68,15 +68,17 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       );
 
       if (!result.ok) {
-        return NextResponse.json(
-          {
-            error:
-              result.reason === "blocked"
-                ? "Complete the previous task before continuing."
-                : "Project roadmap task was not found",
-          },
-          { status: 409 }
-        );
+        // An out-of-order toggle conflicts with the saved progress (409);
+        // an index past the end of the roadmap names a task that isn't there (404).
+        return result.reason === "blocked"
+          ? NextResponse.json(
+              { error: "Complete the previous task before continuing." },
+              { status: 409 }
+            )
+          : NextResponse.json(
+              { error: "Project roadmap task was not found" },
+              { status: 404 }
+            );
       }
 
       const updated = await prisma.project.updateMany({

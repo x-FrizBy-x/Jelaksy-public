@@ -73,6 +73,25 @@ describe("PATCH /api/projects/[id]/tasks", () => {
     );
   });
 
+  it("returns 404 for a task index past the end of the roadmap", async () => {
+    getCurrentUser.mockResolvedValue({ id: 1 });
+    findFirst.mockResolvedValue(storedProject());
+    const response = await PATCH(request({ ...toggle, taskIndex: 5 }), context);
+    expect(response.status).toBe(404);
+    expect(updateMany).not.toHaveBeenCalled();
+
+    const phase = await PATCH(request({ ...toggle, phaseIndex: 3 }), context);
+    expect(phase.status).toBe(404);
+  });
+
+  it("returns 409 when completing a task before the previous one", async () => {
+    getCurrentUser.mockResolvedValue({ id: 1 });
+    findFirst.mockResolvedValue(storedProject());
+    const response = await PATCH(request({ ...toggle, taskIndex: 1 }), context);
+    expect(response.status).toBe(409);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it("retries after a version conflict, then gives up with 409", async () => {
     getCurrentUser.mockResolvedValue({ id: 1 });
     findFirst.mockResolvedValue(storedProject());
