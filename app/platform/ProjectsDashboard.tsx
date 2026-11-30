@@ -24,12 +24,15 @@ type LatestTask = {
 export default function ProjectsDashboard({
   userName,
   userPlan,
+  maxProjects,
   logoutAction,
   latestTask,
   initialProjects,
 }: {
   userName: string;
   userPlan: PlanName;
+  /** Project cap for the user's plan; null means unlimited. */
+  maxProjects: number | null;
   logoutAction: () => Promise<void>;
   latestTask: LatestTask;
   initialProjects: Project[];
@@ -75,6 +78,9 @@ export default function ProjectsDashboard({
   const canCreateProject =
     view === "overview" ||
     view === "projects";
+
+  const atProjectCap =
+    maxProjects !== null && projects.length >= maxProjects;
 
   const displayedProjects = view === "deadlines" ? [] : sortedProjects;
 
@@ -298,21 +304,34 @@ export default function ProjectsDashboard({
                 <h2>
                   {view === "deadlines" ? "Upcoming deadlines" : "All projects"}
                 </h2>
+                {view === "projects" && maxProjects !== null && (
+                  <p>
+                    {projects.length} of {maxProjects} projects on your{" "}
+                    {userPlan} plan
+                    {atProjectCap && ". Delete a project or upgrade to create more."}
+                  </p>
+                )}
               </div>
 
-              {canCreateProject && (
-                <button
+              {canCreateProject &&
+                (atProjectCap ? (
+                  <Link className={styles.createButton} href="/pricing">
+                    <span aria-hidden="true">↑</span>
+                    <span>Upgrade plan</span>
+                  </Link>
+                ) : (
+                  <button
                     className={styles.createButton}
                     onClick={() => {
-                    setFormError("");
-                    setCreating(true);
-                }}
-                >
+                      setFormError("");
+                      setCreating(true);
+                    }}
+                  >
                     <span>+</span>
                     <span>New project</span>
-                </button>
-                )}
-                </div>
+                  </button>
+                ))}
+            </div>
 
             {loading ? (
               <div className={styles.message}>
