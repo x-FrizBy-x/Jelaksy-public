@@ -4,6 +4,7 @@ import {logoutUser} from "@/app/authorization/actions";
 import { prisma } from "@/lib/prisma";
 import ProjectsDashboard from "./ProjectsDashboard";
 import { ProjectRoadmapSchema } from "@/lib/project-planning";
+import { PLAN_LIMITS } from "@/lib/plans";
 
 
 export default async function Platform() {
@@ -44,6 +45,7 @@ export default async function Platform() {
     <ProjectsDashboard
       userName={user.name}
       userPlan={user.plan}
+      maxProjects={PLAN_LIMITS[user.plan].maxProjects}
       logoutAction={logoutUser}
       latestTask={latestTask}
       initialProjects={projects.map((project) => ({
