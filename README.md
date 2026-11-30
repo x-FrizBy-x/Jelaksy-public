@@ -91,7 +91,7 @@ OPENAI_MODEL=gpt-4o-mini
 Install Ollama and download a tool-calling-capable model, for example:
 
 ```powershell
-ollama pull qwen3:8b
+ollama pull llama3.1
 ```
 
 Then use:
@@ -99,7 +99,7 @@ Then use:
 ```env
 OPENAI_API_KEY=ollama
 OPENAI_BASE_URL=http://localhost:11434/v1
-OPENAI_MODEL=qwen3:8b
+OPENAI_MODEL=llama3.1
 ```
 
 The OpenAI-compatible client requires a non-empty API key, but Ollama ignores this placeholder. The Ollama service must be running and reachable from the Next.js server. In a deployed app, `localhost` means the deployment server, not your computer: use a securely hosted, network-accessible inference endpoint or keep the app local for the demo. Never expose Ollama or your database by opening them to the public internet without appropriate access controls.

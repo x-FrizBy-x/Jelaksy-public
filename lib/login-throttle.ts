@@ -24,10 +24,17 @@ export async function isLoginThrottled(email: string, ip: string) {
   );
 }
 
+// Rows older than the window no longer count, so each new failure also purges
+// them; otherwise they would pile up for emails that never log in successfully.
 export async function recordLoginFailure(email: string, ip: string) {
-  await prisma.loginAttempt.createMany({
-    data: keysFor(email, ip).map((key) => ({ key })),
-  });
+  await prisma.$transaction([
+    prisma.loginAttempt.deleteMany({
+      where: { createdAt: { lt: new Date(Date.now() - LOGIN_WINDOW_MS) } },
+    }),
+    prisma.loginAttempt.createMany({
+      data: keysFor(email, ip).map((key) => ({ key })),
+    }),
+  ]);
 }
 
 export async function clearLoginFailures(email: string) {
