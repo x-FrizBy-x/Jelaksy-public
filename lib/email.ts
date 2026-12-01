@@ -29,3 +29,7 @@ export async function sendEmail({ to, subject, html, text }: Email) {
     throw new Error(`Resend responded ${response.status}: ${await response.text()}`);
   }
 }
+
+export function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}

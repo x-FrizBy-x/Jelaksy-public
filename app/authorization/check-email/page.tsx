@@ -30,7 +30,7 @@ export default async function CheckEmailPage({ searchParams }: CheckEmailPagePro
 				<h1 id="check-email-title">Check your inbox</h1>
 				<p className="authorization-intro">
 					{email ? <>We sent a verification link to <strong>{email}</strong>. </> : "We sent you a verification link. "}
-					Open it to finish signing in. The link expires in 24 hours.
+					Open it to choose your password and finish signing up. The link expires in 24 hours.
 				</p>
 
 				<ResendForm email={email} />

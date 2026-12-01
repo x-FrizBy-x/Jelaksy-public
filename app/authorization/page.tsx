@@ -14,11 +14,15 @@ const errorMessages: Record<string, string> = {
 	oauth_failed: "Sign-in with that provider failed. Please try again.",
 	oauth_unavailable: "That sign-in method isn't available right now.",
 	oauth_email_unverified: "Your provider account has no verified email address, so we can't sign you in with it.",
-	verify_invalid: "That verification link is invalid or has expired. Log in to request a new one.",
+	verify_invalid: "That link is invalid, has expired or was already used. Register again with the same email to get a new one.",
+};
+
+const noticeMessages: Record<string, string> = {
+	password_reset: "Your password was changed. Log in with your new password.",
 };
 
 type AuthorizationPageProps = {
-	searchParams: Promise<{ mode?: string | string[]; error?: string | string[] }>;
+	searchParams: Promise<{ mode?: string | string[]; error?: string | string[]; notice?: string | string[] }>;
 };
 
 export default async function AuthorizationPage({ searchParams }: AuthorizationPageProps) {
@@ -32,6 +36,8 @@ export default async function AuthorizationPage({ searchParams }: AuthorizationP
 	const isRegistering = mode === "register";
 	const errorCode = Array.isArray(params.error) ? params.error[0] : params.error;
 	const pageError = errorCode ? errorMessages[errorCode] : undefined;
+	const noticeCode = Array.isArray(params.notice) ? params.notice[0] : params.notice;
+	const pageNotice = noticeCode ? noticeMessages[noticeCode] : undefined;
 
 	return (
 		<main className="authorization-page">
@@ -48,6 +54,7 @@ export default async function AuthorizationPage({ searchParams }: AuthorizationP
 				<p className="authorization-intro">{isRegistering ? "" : "Log in to continue shaping what's next."}</p>
 
 				{pageError && <p role="alert" className="authorization-error">{pageError}</p>}
+				{pageNotice && <p role="status" className="authorization-notice">{pageNotice}</p>}
 
 				<div className="provider-list">
 					{providers.map(([provider, icon]) => (

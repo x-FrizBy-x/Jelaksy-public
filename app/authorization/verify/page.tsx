@@ -1,22 +1,21 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PlanetMark from "@/components/objects";
-import { getCurrentUser } from "@/lib/session";
-import { confirmEmailVerification } from "../actions";
+import { findVerificationTarget } from "@/lib/email-verification";
+import SetPasswordForm from "../SetPasswordForm";
 
 type VerifyPageProps = {
 	searchParams: Promise<{ token?: string | string[] }>;
 };
 
+// Opened from the emailed link. Rendering it uses nothing up; the form's POST
+// does, so link scanners can't consume the token.
 export default async function VerifyEmailPage({ searchParams }: VerifyPageProps) {
-	if (await getCurrentUser()) {
-		redirect("/platform");
-	}
-
 	const params = await searchParams;
 	const token = (Array.isArray(params.token) ? params.token[0] : params.token) ?? "";
+	const target = token ? await findVerificationTarget(token) : null;
 
-	if (!token) {
+	if (!target) {
 		redirect("/authorization?error=verify_invalid");
 	}
 
@@ -31,13 +30,10 @@ export default async function VerifyEmailPage({ searchParams }: VerifyPageProps)
 
 			<section className="authorization-panel" aria-labelledby="verify-title">
 				<span className="eyebrow"><i /> Last step</span>
-				<h1 id="verify-title">Confirm your email</h1>
-				<p className="authorization-intro">Press the button to verify your address and sign in.</p>
+				<h1 id="verify-title">Choose a password</h1>
+				<p className="authorization-intro">Your email is confirmed once you set a password. Check your name too.</p>
 
-				<form className="authorization-form" action={confirmEmailVerification}>
-					<input type="hidden" name="token" value={token} />
-					<button className="button button-primary authorization-submit" type="submit">Confirm email</button>
-				</form>
+				<SetPasswordForm mode="signup" token={token} name={target.name} />
 			</section>
 		</main>
 	);

@@ -1,17 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
-import { sendEmail } from "@/lib/email";
+import { escapeHtml, sendEmail } from "@/lib/email";
+import { applyNewPassword } from "@/lib/password";
 
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESEND_COOLDOWN_MS = 60 * 1000;
 
-const hashToken = (token: string) =>
+export const hashToken = (token: string) =>
   createHash("sha256").update(token).digest("hex");
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
+export const newToken = () => randomBytes(32).toString("hex");
 
 // Issues a fresh link and invalidates any earlier ones for the user.
 export async function sendVerificationEmail(user: {
@@ -19,7 +18,7 @@ export async function sendVerificationEmail(user: {
   email: string;
   name: string;
 }) {
-  const token = randomBytes(32).toString("hex");
+  const token = newToken();
 
   await prisma.$transaction([
     prisma.emailVerificationToken.deleteMany({ where: { userId: user.id } }),
@@ -37,36 +36,75 @@ export async function sendVerificationEmail(user: {
   await sendEmail({
     to: user.email,
     subject: "Verify your email for Jelaksy",
-    text: `Hi ${user.name},\n\nConfirm your email to finish creating your account:\n${link}\n\nThe link expires in 24 hours. If you didn't sign up, ignore this email.`,
-    html: `<p>Hi ${escapeHtml(user.name)},</p><p><a href="${link}">Confirm your email</a> to finish creating your account.</p><p>The link expires in 24 hours. If you didn't sign up, ignore this email.</p>`,
+    text: `Hi ${user.name},\n\nConfirm your email and choose a password to finish creating your account:\n${link}\n\nThe link expires in 24 hours. If you didn't sign up, ignore this email.`,
+    html: `<p>Hi ${escapeHtml(user.name)},</p><p><a href="${link}">Confirm your email and choose a password</a> to finish creating your account.</p><p>The link expires in 24 hours. If you didn't sign up, ignore this email.</p>`,
   });
 }
 
-// Marks the email verified and returns the user id, or null for an unknown
-// or expired token. The token is single use.
-export async function consumeVerificationToken(token: string) {
+// Sent instead of a link when someone registers an address that already has a
+// verified account, so the register form gives the same answer for every email.
+export async function sendExistingAccountNotice(user: { email: string; name: string }) {
+  const forgot = `${getEnv().APP_URL}/authorization/forgot-password`;
+
+  await sendEmail({
+    to: user.email,
+    subject: "Someone tried to sign up to Jelaksy with your email",
+    text: `Hi ${user.name},\n\nSomeone tried to create a Jelaksy account with this email address, which already has an account.\n\nIf this was you, log in, or reset your password here:\n${forgot}\n\nIf it wasn't you, you can ignore this email. Nothing about your account changed.`,
+    html: `<p>Hi ${escapeHtml(user.name)},</p><p>Someone tried to create a Jelaksy account with this email address, which already has an account.</p><p>If this was you, log in, or <a href="${forgot}">reset your password</a>.</p><p>If it wasn't you, you can ignore this email. Nothing about your account changed.</p>`,
+  });
+}
+
+// For the verify page: the account the link belongs to, or null if the link is
+// unknown, expired, or its account is already verified. Uses nothing up.
+export async function findVerificationTarget(token: string) {
   const record = await prisma.emailVerificationToken.findUnique({
     where: { tokenHash: hashToken(token) },
+    select: { expiresAt: true, user: { select: { name: true, emailVerified: true } } },
   });
 
-  if (!record) {
+  if (!record || record.expiresAt.getTime() < Date.now() || record.user.emailVerified) {
     return null;
   }
 
-  if (record.expiresAt.getTime() < Date.now()) {
-    await prisma.emailVerificationToken.delete({ where: { id: record.id } });
-    return null;
-  }
+  return { name: record.user.name };
+}
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: record.userId },
-      data: { emailVerified: new Date() },
-    }),
-    prisma.emailVerificationToken.deleteMany({ where: { userId: record.userId } }),
-  ]);
+// Uses the token up, sets the password (and the name, which whoever registered
+// first may have typed), marks the email verified and returns the user id with
+// the new sessionVersion to sign the session with.
+// Null for an unknown or expired token, an already-verified account (those go
+// through password reset), or a token another request used first.
+export async function completeVerification(
+  token: string,
+  passwordHash: string,
+  name: string
+) {
+  return prisma.$transaction(async (tx) => {
+    const record = await tx.emailVerificationToken.findUnique({
+      where: { tokenHash: hashToken(token) },
+      select: { id: true, userId: true, expiresAt: true, user: { select: { emailVerified: true } } },
+    });
 
-  return record.userId;
+    if (!record) {
+      return null;
+    }
+
+    if (record.expiresAt.getTime() < Date.now() || record.user.emailVerified) {
+      await tx.emailVerificationToken.deleteMany({ where: { id: record.id } });
+      return null;
+    }
+
+    // The row lock makes a concurrent use of the same token see count 0.
+    const { count } = await tx.emailVerificationToken.deleteMany({ where: { id: record.id } });
+
+    if (count !== 1) {
+      return null;
+    }
+
+    const sessionVersion = await applyNewPassword(tx, record.userId, passwordHash, { name });
+
+    return { userId: record.userId, sessionVersion };
+  });
 }
 
 // True if a link was issued within the cooldown, so resend can be refused.

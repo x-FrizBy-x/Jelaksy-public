@@ -3,18 +3,24 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@/app/generated/prisma/client";
 import { cookies, headers } from "next/headers";
+import { after } from "next/server";
 import { setSessionCookie } from "@/lib/session";
+import { completeVerification } from "@/lib/email-verification";
+import { completePasswordReset, handlePasswordResetRequest } from "@/lib/password-reset";
+import { handleRegistration, resendVerificationLink } from "@/lib/registration";
 import {
-  consumeVerificationToken,
-  sendVerificationEmail,
-  wasVerificationRecentlySent,
-} from "@/lib/email-verification";
+  DUMMY_PASSWORD_HASH,
+  NameSchema,
+  PasswordFieldsSchema,
+  hashPassword,
+} from "@/lib/password";
 import { redirect } from "next/navigation";
 import {
   clearLoginFailures,
   isLoginThrottled,
+  isThrottled,
+  recordAttempt,
   recordLoginFailure,
 } from "@/lib/login-throttle";
 
@@ -25,35 +31,16 @@ export type AuthState = {
   values?: { name?: string; email?: string };
 };
 
-const RegisterSchema = z
-  .object({
-    name: z.string().trim().min(1, "Please fill in all fields.").max(100),
-    email: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .min(1, "Please fill in all fields.")
-      .pipe(z.email("Please enter a valid email address.")),
-    password: z
-      .string()
-      .min(1, "Please fill in all fields.")
-      .min(8, "Password must be at least 8 characters.")
-      // bcrypt ignores everything past 72 bytes, not characters.
-      .refine((value) => new TextEncoder().encode(value).length <= 72, {
-        message: "Password must be at most 72 bytes.",
-      }),
-    confirmPassword: z.string().min(1, "Please fill in all fields."),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords do not match.",
-    path: ["confirmPassword"],
-  });
+const EmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1, "Please fill in all fields.")
+  .pipe(z.email("Please enter a valid email address."));
 
-// Precomputed cost-12 hash of a throwaway string; compared against when the
-// email is unknown so both failure paths cost one bcrypt round. Must keep the
-// same cost as real hashes (bcrypt.hash(password, 12) below).
-const DUMMY_PASSWORD_HASH =
-  "$2b$12$bx2LmbbFl2eAQQv0xABtXeGse8kt7om/hyh7JdwD913ctU3lEptoK";
+const RegisterSchema = z.object({ name: NameSchema, email: EmailSchema });
+
+const TOO_MANY = "Too many requests. Please try again in a few minutes.";
 
 async function getClientIp() {
   const headerList = await headers();
@@ -65,6 +52,19 @@ async function getClientIp() {
   );
 }
 
+// Work that would reveal whether an address has an account runs after the
+// response, so every address gets the same answer in the same time.
+function afterResponse(label: string, task: () => Promise<void>) {
+  after(() =>
+    task().catch((error) => {
+      console.error(label, error);
+    })
+  );
+}
+
+const checkEmailPath = (email: string) =>
+  `/authorization/check-email?email=${encodeURIComponent(email)}`;
+
 export async function registerUser(
   _prevState: AuthState,
   formData: FormData
@@ -72,8 +72,6 @@ export async function registerUser(
   const raw = {
     name: String(formData.get("name") ?? ""),
     email: String(formData.get("email") ?? ""),
-    password: String(formData.get("password") ?? ""),
-    confirmPassword: String(formData.get("confirm-password") ?? ""),
   };
   const values = { name: raw.name, email: raw.email };
   const parsed = RegisterSchema.safeParse(raw);
@@ -82,70 +80,19 @@ export async function registerUser(
     return { error: parsed.error.issues[0].message, values };
   }
 
-  const { name, email, password } = parsed.data;
-  const passwordHash = await bcrypt.hash(password, 12);
+  const { name, email } = parsed.data;
+  const ip = await getClientIp();
 
-  let user: { id: number; email: string; name: string };
-
-  try {
-    user = await prisma.user.create({
-      data: { name, email, passwordHash },
-      select: { id: true, email: true, name: true },
-    });
-  } catch (error) {
-    // Unique constraint on email: also covers concurrent signups.
-    if (
-      !(
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      )
-    ) {
-      throw error;
-    }
-
-    const existing = await prisma.user.findUnique({
-      where: { email },
-      select: { id: true, email: true, emailVerified: true },
-    });
-
-    if (!existing || existing.emailVerified) {
-      return { error: "An account with this email already exists.", values };
-    }
-
-    // The earlier signup never confirmed the address, so treat this as a retry:
-    // the new password replaces the old one, and a fresh link goes to the
-    // address. Inside the resend cooldown nothing changes, so a repeated
-    // submit can neither flood the inbox nor swap the password under a link
-    // that was just sent.
-    if (!(await wasVerificationRecentlySent(existing.id))) {
-      await prisma.user.update({
-        where: { id: existing.id },
-        data: { name, passwordHash },
-      });
-
-      try {
-        await sendVerificationEmail({ id: existing.id, email, name });
-      } catch (sendError) {
-        console.error("Failed to send verification email", sendError);
-      }
-    }
-
-    redirect(checkEmailPath(email));
+  if (await isThrottled("register", email, ip)) {
+    return { error: TOO_MANY, values };
   }
 
-  // No session until the email is verified; a failed send is recoverable
-  // through "resend" on the next page.
-  try {
-    await sendVerificationEmail(user);
-  } catch (error) {
-    console.error("Failed to send verification email", error);
-  }
+  await recordAttempt("register", email, ip);
+
+  afterResponse("Registration failed", () => handleRegistration({ name, email }));
 
   redirect(checkEmailPath(email));
 }
-
-const checkEmailPath = (email: string) =>
-  `/authorization/check-email?email=${encodeURIComponent(email)}`;
 
 export async function loginUser(
   _prevState: AuthState,
@@ -185,24 +132,27 @@ export async function loginUser(
 
   await clearLoginFailures(email);
 
+  // Only accounts from before email-only signup can get here unverified.
   // Only reveal this after the password was right.
   if (!user.emailVerified) {
     redirect(checkEmailPath(email));
   }
 
-  await setSessionCookie(user.id);
+  // The version from the same row as the password just checked, so a reset
+  // that lands during the bcrypt compare still ends this session.
+  await setSessionCookie(user.id, user.sessionVersion);
 
   redirect("/platform");
 }
 
-export type ResendState = { message?: string };
+export type MessageState = { message?: string; error?: string };
 
 // Same answer whether or not the address exists or needs a link, so it can't
 // be used to probe for accounts.
 export async function resendVerification(
-  _prevState: ResendState,
+  _prevState: MessageState,
   formData: FormData
-): Promise<ResendState> {
+): Promise<MessageState> {
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
@@ -216,43 +166,124 @@ export async function resendVerification(
 
   const ip = await getClientIp();
 
-  if (await isLoginThrottled(`resend:${email}`, ip)) {
-    return { message: "Too many requests. Please try again in a few minutes." };
+  if (await isThrottled("resend", email, ip)) {
+    return { message: TOO_MANY };
   }
 
-  await recordLoginFailure(`resend:${email}`, ip);
+  await recordAttempt("resend", email, ip);
 
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, email: true, name: true, emailVerified: true },
-  });
-
-  if (!user || user.emailVerified || (await wasVerificationRecentlySent(user.id))) {
-    return generic;
-  }
-
-  try {
-    await sendVerificationEmail(user);
-  } catch (error) {
-    console.error("Failed to send verification email", error);
-  }
+  afterResponse("Failed to resend verification email", () => resendVerificationLink(email));
 
   return generic;
 }
 
-// Runs on the POST from /authorization/verify so a prefetched or scanned GET
-// of the emailed link can't use the token up.
-export async function confirmEmailVerification(formData: FormData) {
-  const token = String(formData.get("token") ?? "");
-  const userId = token ? await consumeVerificationToken(token) : null;
+export type PasswordFormState = { error?: string; values?: { name?: string } };
 
-  if (userId === null) {
+function parsePasswordFields(formData: FormData) {
+  return PasswordFieldsSchema.safeParse({
+    password: String(formData.get("password") ?? ""),
+    confirmPassword: String(formData.get("confirm-password") ?? ""),
+  });
+}
+
+// The POST from the emailed link's page (/authorization/verify), so a
+// prefetched or scanned GET of the link can't use the token up. Fields are
+// checked before the token, so a typo doesn't cost the link.
+export async function completeSignup(
+  _prevState: PasswordFormState,
+  formData: FormData
+): Promise<PasswordFormState> {
+  const token = String(formData.get("token") ?? "");
+  const rawName = String(formData.get("name") ?? "");
+  const values = { name: rawName };
+
+  if (!token) {
     redirect("/authorization?error=verify_invalid");
   }
 
-  await setSessionCookie(userId);
+  const name = NameSchema.safeParse(rawName);
+
+  if (!name.success) {
+    return { error: name.error.issues[0].message, values };
+  }
+
+  const fields = parsePasswordFields(formData);
+
+  if (!fields.success) {
+    return { error: fields.error.issues[0].message, values };
+  }
+
+  const result = await completeVerification(
+    token,
+    await hashPassword(fields.data.password),
+    name.data
+  );
+
+  if (result === null) {
+    redirect("/authorization?error=verify_invalid");
+  }
+
+  await setSessionCookie(result.userId, result.sessionVersion);
 
   redirect("/platform");
+}
+
+export async function requestPasswordReset(
+  _prevState: MessageState,
+  formData: FormData
+): Promise<MessageState> {
+  const parsed = EmailSchema.safeParse(String(formData.get("email") ?? ""));
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0].message };
+  }
+
+  const email = parsed.data;
+  const ip = await getClientIp();
+
+  if (await isThrottled("reset", email, ip)) {
+    return { error: TOO_MANY };
+  }
+
+  await recordAttempt("reset", email, ip);
+
+  afterResponse("Failed to send password reset email", () =>
+    handlePasswordResetRequest(email)
+  );
+
+  return {
+    message: "If an account uses that address, we've sent a reset link. It expires in 1 hour.",
+  };
+}
+
+// Sets the new password and ends every session, including this browser's;
+// the user then logs in with the new password.
+export async function resetPassword(
+  _prevState: PasswordFormState,
+  formData: FormData
+): Promise<PasswordFormState> {
+  const token = String(formData.get("token") ?? "");
+
+  if (!token) {
+    redirect("/authorization/forgot-password?error=reset_invalid");
+  }
+
+  const fields = parsePasswordFields(formData);
+
+  if (!fields.success) {
+    return { error: fields.error.issues[0].message };
+  }
+
+  const result = await completePasswordReset(token, await hashPassword(fields.data.password));
+
+  if (result === null) {
+    redirect("/authorization/forgot-password?error=reset_invalid");
+  }
+
+  await clearLoginFailures(result.email);
+  (await cookies()).delete("session");
+
+  redirect("/authorization?notice=password_reset");
 }
 
 export async function logoutUser() {

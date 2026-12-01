@@ -6,16 +6,35 @@ import { prisma } from "@/lib/prisma";
 
 const getSecretKey = () => new TextEncoder().encode(getEnv().SESSION_SECRET);
 
-export async function createSession(userId: number) {
-  return new SignJWT({ userId })
+// `sv` is the user's sessionVersion at sign-in; a password change bumps it,
+// which ends every session issued before.
+export async function createSession(userId: number, sessionVersion: number) {
+  return new SignJWT({ userId, sv: sessionVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("3d")
     .sign(getSecretKey());
 }
 
-export async function setSessionCookie(userId: number) {
-  const session = await createSession(userId);
+// Pass the sessionVersion read together with the credential check (the login
+// row, or the transaction that set the password). Reading it again here would
+// let a login that raced a password reset sign its session with the new
+// version. Only callers with no password involved (OAuth) may omit it.
+export async function setSessionCookie(userId: number, sessionVersion?: number) {
+  if (sessionVersion === undefined) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { sessionVersion: true },
+    });
+
+    if (!user) {
+      throw new Error(`Cannot sign in: user ${userId} does not exist.`);
+    }
+
+    sessionVersion = user.sessionVersion;
+  }
+
+  const session = await createSession(userId, sessionVersion);
   const cookieStore = await cookies();
 
   cookieStore.set("session", session, {
@@ -36,6 +55,8 @@ export async function verifySession(token: string) {
         typeof payload.userId === "number"
           ? payload.userId
           : null,
+      // Tokens issued before sessionVersion existed carry no `sv`.
+      sv: typeof payload.sv === "number" ? payload.sv : 0,
     };
   } catch {
     return null;
@@ -67,11 +88,12 @@ export const getCurrentUser = cache(async () => {
       email: true,
       emailVerified: true,
       plan: true,
+      sessionVersion: true,
     },
   });
 
   // Also covers sessions issued before email verification existed.
-  if (!user?.emailVerified) {
+  if (!user?.emailVerified || user.sessionVersion !== session.sv) {
     return null;
   }
 
