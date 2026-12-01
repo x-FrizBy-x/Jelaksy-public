@@ -19,14 +19,14 @@ export default function AuthForm({ isRegistering }: { isRegistering: boolean }) 
 			</>}
 			<label htmlFor="email">Email address</label>
 			<input id="email" name="email" type="email" placeholder="you@example.com" autoComplete="email" defaultValue={state.values?.email} />
-			<label htmlFor="password">Password</label>
-			<input id="password" name="password" type="password" placeholder={isRegistering ? "Create a password" : "Enter your password"} autoComplete={isRegistering ? "new-password" : "current-password"} />
-			{isRegistering && <>
-				<label htmlFor="confirm-password">Confirm password</label>
-				<input id="confirm-password" name="confirm-password" type="password" placeholder="Confirm your password" autoComplete="new-password" />
+			{/* Registering asks only for name and email; the password is chosen on the emailed link's page. */}
+			{!isRegistering && <>
+				<label htmlFor="password">Password</label>
+				<input id="password" name="password" type="password" placeholder="Enter your password" autoComplete="current-password" />
+				<a className="authorization-forgot" href="/authorization/forgot-password">Forgot password?</a>
 			</>}
 			<p role="alert" aria-live="polite" className="authorization-error">{state.error}</p>
-			<button className="button button-primary authorization-submit" type="submit" disabled={pending}>{isRegistering ? "Create account" : "Log in"}</button>
+			<button className="button button-primary authorization-submit" type="submit" disabled={pending}>{isRegistering ? "Continue" : "Log in"}</button>
 		</form>
 	);
 }

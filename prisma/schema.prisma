@@ -14,20 +14,24 @@ enum UserPlan {
 }
 
 model User {
-  id            Int       @id @default(autoincrement())
-  email         String    @unique
-  name          String
+  id             Int       @id @default(autoincrement())
+  email          String    @unique
+  name           String
   // Null for accounts created through OAuth only.
-  passwordHash  String?
-  plan          UserPlan  @default(Basic)
-  emailVerified DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  passwordHash   String?
+  plan           UserPlan  @default(Basic)
+  emailVerified  DateTime?
+  // Bumped whenever the password is set or reset; sessions carry it as `sv`
+  // and stop working once it no longer matches.
+  sessionVersion Int       @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  projects      Project[]
-  chatUsage     ChatUsage[]
-  oauthAccounts OAuthAccount[]
-  verificationTokens EmailVerificationToken[]
+  projects            Project[]
+  chatUsage           ChatUsage[]
+  oauthAccounts       OAuthAccount[]
+  verificationTokens  EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
 }
 
 model OAuthAccount {
@@ -37,7 +41,7 @@ model OAuthAccount {
   providerAccountId String
   createdAt         DateTime @default(now())
 
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
   @@index([userId])
@@ -51,7 +55,20 @@ model EmailVerificationToken {
   expiresAt DateTime
   createdAt DateTime @default(now())
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// Only the SHA-256 of the emailed token is stored. 1-hour TTL, single use.
+model PasswordResetToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
 }
@@ -62,7 +79,7 @@ model ChatUsage {
   tokens    Int
   createdAt DateTime @default(now())
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
 }
@@ -76,18 +93,18 @@ model LoginAttempt {
 }
 
 model Project {
-  id          String        @id @default(cuid())
-  ownerId     Int
-  name        String
-  description String
-  roadmap     Json?
+  id           String   @id @default(cuid())
+  ownerId      Int
+  name         String
+  description  String
+  roadmap      Json?
   chatMessages Json?
   // Bumped on every roadmap/chat write; writers compare it to avoid lost updates.
-  version     Int           @default(0)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  version      Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  owner       User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([ownerId])
 }

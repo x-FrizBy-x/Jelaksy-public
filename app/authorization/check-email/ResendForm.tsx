@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { resendVerification, type ResendState } from "../actions";
+import { resendVerification, type MessageState } from "../actions";
 
-const initialState: ResendState = {};
+const initialState: MessageState = {};
 
 export default function ResendForm({ email }: { email: string }) {
 	const [state, formAction, pending] = useActionState(resendVerification, initialState);

@@ -1,30 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => {
-  class KnownRequestError extends Error {
-    code: string;
-    constructor(code: string) {
-      super(code);
-      this.code = code;
-    }
-  }
-
-  return {
-    KnownRequestError,
-    userCreate: vi.fn(),
-    userFindUnique: vi.fn(),
-    userUpdate: vi.fn(),
-    hash: vi.fn(),
-    compare: vi.fn(),
-    isLoginThrottled: vi.fn(),
-    recordLoginFailure: vi.fn(),
-    clearLoginFailures: vi.fn(),
-    setSessionCookie: vi.fn(),
-    sendVerificationEmail: vi.fn(),
-    wasVerificationRecentlySent: vi.fn(),
-    consumeVerificationToken: vi.fn(),
-  };
-});
+const mocks = vi.hoisted(() => ({
+  afterQueue: [] as (() => Promise<unknown> | unknown)[],
+  userFindUnique: vi.fn(),
+  hash: vi.fn(),
+  compare: vi.fn(),
+  cookieDelete: vi.fn(),
+  isLoginThrottled: vi.fn(),
+  recordLoginFailure: vi.fn(),
+  clearLoginFailures: vi.fn(),
+  isThrottled: vi.fn(),
+  recordAttempt: vi.fn(),
+  setSessionCookie: vi.fn(),
+  completeVerification: vi.fn(),
+  completePasswordReset: vi.fn(),
+  handlePasswordResetRequest: vi.fn(),
+  handleRegistration: vi.fn(),
+  resendVerificationLink: vi.fn(),
+}));
 
 // redirect() throws in Next; mirror that so code after it can't run.
 vi.mock("next/navigation", () => ({
@@ -33,156 +26,186 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/headers", () => ({
-  cookies: vi.fn(),
+  cookies: async () => ({ delete: mocks.cookieDelete }),
   headers: async () => new Headers(),
+}));
+// after() callbacks are queued so tests can check what runs post-response.
+vi.mock("next/server", () => ({
+  after: (task: () => unknown) => {
+    mocks.afterQueue.push(task);
+  },
 }));
 vi.mock("bcryptjs", () => ({
   default: { hash: mocks.hash, compare: mocks.compare },
 }));
-vi.mock("@/app/generated/prisma/client", () => ({
-  Prisma: { PrismaClientKnownRequestError: mocks.KnownRequestError },
-}));
 vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    user: {
-      create: mocks.userCreate,
-      findUnique: mocks.userFindUnique,
-      update: mocks.userUpdate,
-    },
-  },
+  prisma: { user: { findUnique: mocks.userFindUnique } },
 }));
 vi.mock("@/lib/session", () => ({ setSessionCookie: mocks.setSessionCookie }));
 vi.mock("@/lib/login-throttle", () => ({
   clearLoginFailures: mocks.clearLoginFailures,
   isLoginThrottled: mocks.isLoginThrottled,
   recordLoginFailure: mocks.recordLoginFailure,
+  isThrottled: mocks.isThrottled,
+  recordAttempt: mocks.recordAttempt,
 }));
 vi.mock("@/lib/email-verification", () => ({
-  sendVerificationEmail: mocks.sendVerificationEmail,
-  wasVerificationRecentlySent: mocks.wasVerificationRecentlySent,
-  consumeVerificationToken: mocks.consumeVerificationToken,
+  completeVerification: mocks.completeVerification,
+}));
+vi.mock("@/lib/password-reset", () => ({
+  completePasswordReset: mocks.completePasswordReset,
+  handlePasswordResetRequest: mocks.handlePasswordResetRequest,
+}));
+vi.mock("@/lib/registration", () => ({
+  handleRegistration: mocks.handleRegistration,
+  resendVerificationLink: mocks.resendVerificationLink,
 }));
 
 import {
-  confirmEmailVerification,
+  completeSignup,
   loginUser,
   registerUser,
+  requestPasswordReset,
   resendVerification,
+  resetPassword,
 } from "@/app/authorization/actions";
 
-function registerForm(overrides: Record<string, string> = {}) {
-  const form = new FormData();
-  const fields = {
-    name: "Ada",
-    email: "Ada@Example.com",
-    password: "correct horse",
-    "confirm-password": "correct horse",
-    ...overrides,
-  };
+function form(fields: Record<string, string>) {
+  const data = new FormData();
 
   for (const [key, value] of Object.entries(fields)) {
-    form.set(key, value);
+    data.set(key, value);
   }
 
-  return form;
+  return data;
 }
 
 const check = (email: string) =>
   `REDIRECT:/authorization/check-email?email=${encodeURIComponent(email)}`;
 
+async function runAfter() {
+  for (const task of mocks.afterQueue.splice(0)) {
+    await task();
+  }
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.afterQueue.length = 0;
   mocks.hash.mockResolvedValue("new-hash");
+  mocks.handleRegistration.mockResolvedValue(undefined);
+  mocks.resendVerificationLink.mockResolvedValue(undefined);
+  mocks.handlePasswordResetRequest.mockResolvedValue(undefined);
 });
 
-describe("registerUser with an email that already exists", () => {
-  const duplicate = () => mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+describe("registerUser", () => {
+  const registerForm = (overrides: Record<string, string> = {}) =>
+    form({ name: "Ada", email: "Ada@Example.com", ...overrides });
 
-  it("keeps the 'already exists' error for a verified account", async () => {
-    duplicate();
-    mocks.userFindUnique.mockResolvedValue({ id: 1, email: "ada@example.com", emailVerified: new Date() });
+  it("answers with check-email and does the account work after the response", async () => {
+    await expect(registerUser({}, registerForm())).rejects.toThrow(check("ada@example.com"));
+
+    expect(mocks.recordAttempt).toHaveBeenCalledWith("register", "ada@example.com", "unknown");
+    expect(mocks.userFindUnique).not.toHaveBeenCalled();
+    expect(mocks.handleRegistration).not.toHaveBeenCalled();
+
+    await runAfter();
+
+    expect(mocks.handleRegistration).toHaveBeenCalledWith({ name: "Ada", email: "ada@example.com" });
+  });
+
+  it("never hashes or stores a password", async () => {
+    await expect(registerUser({}, registerForm({ password: "x" }))).rejects.toThrow();
+    await runAfter();
+
+    expect(mocks.hash).not.toHaveBeenCalled();
+    expect(mocks.handleRegistration.mock.calls[0][0]).not.toHaveProperty("password");
+  });
+
+  it("refuses while throttled and queues nothing", async () => {
+    mocks.isThrottled.mockResolvedValue(true);
 
     const result = await registerUser({}, registerForm());
 
-    expect(result.error).toBe("An account with this email already exists.");
-    expect(mocks.userUpdate).not.toHaveBeenCalled();
-    expect(mocks.sendVerificationEmail).not.toHaveBeenCalled();
+    expect(result.error).toMatch(/Too many requests/);
+    expect(mocks.recordAttempt).not.toHaveBeenCalled();
+    expect(mocks.afterQueue).toHaveLength(0);
   });
 
-  it("resets the password and resends the link for an unverified account", async () => {
-    duplicate();
-    mocks.userFindUnique.mockResolvedValue({ id: 1, email: "ada@example.com", emailVerified: null });
-    mocks.wasVerificationRecentlySent.mockResolvedValue(false);
+  it("echoes the fields back on a validation error", async () => {
+    const result = await registerUser({}, registerForm({ email: "not-an-email" }));
+
+    expect(result).toEqual({
+      error: "Please enter a valid email address.",
+      values: { name: "Ada", email: "not-an-email" },
+    });
+    expect(mocks.isThrottled).not.toHaveBeenCalled();
+  });
+
+  it("logs instead of failing when the post-response work throws", async () => {
+    mocks.handleRegistration.mockRejectedValue(new Error("db down"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(registerUser({}, registerForm())).rejects.toThrow(check("ada@example.com"));
+    await runAfter();
 
-    expect(mocks.userUpdate).toHaveBeenCalledWith({
-      where: { id: 1 },
-      data: { name: "Ada", passwordHash: "new-hash" },
-    });
-    expect(mocks.sendVerificationEmail).toHaveBeenCalledWith({
-      id: 1,
-      email: "ada@example.com",
-      name: "Ada",
-    });
-  });
-
-  it("changes nothing inside the resend cooldown", async () => {
-    duplicate();
-    mocks.userFindUnique.mockResolvedValue({ id: 1, email: "ada@example.com", emailVerified: null });
-    mocks.wasVerificationRecentlySent.mockResolvedValue(true);
-
-    await expect(registerUser({}, registerForm())).rejects.toThrow(check("ada@example.com"));
-
-    expect(mocks.userUpdate).not.toHaveBeenCalled();
-    expect(mocks.sendVerificationEmail).not.toHaveBeenCalled();
-  });
-
-  it("rethrows other database errors", async () => {
-    mocks.userCreate.mockRejectedValue(new Error("db down"));
-
-    await expect(registerUser({}, registerForm())).rejects.toThrow("db down");
+    expect(log).toHaveBeenCalled();
   });
 });
 
-describe("confirmEmailVerification", () => {
-  it("signs in and redirects on a valid token", async () => {
-    mocks.consumeVerificationToken.mockResolvedValue(5);
-    const form = new FormData();
-    form.set("token", "good");
+describe("completeSignup", () => {
+  const signupForm = (overrides: Record<string, string> = {}) =>
+    form({
+      token: "good",
+      name: "Ada",
+      password: "correct horse",
+      "confirm-password": "correct horse",
+      ...overrides,
+    });
 
-    await expect(confirmEmailVerification(form)).rejects.toThrow("REDIRECT:/platform");
-    expect(mocks.setSessionCookie).toHaveBeenCalledWith(5);
+  it.each([
+    [{ "confirm-password": "other horse" }, "Passwords do not match."],
+    [{ password: "short", "confirm-password": "short" }, "Password must be at least 8 characters."],
+    [{ password: "é".repeat(40), "confirm-password": "é".repeat(40) }, "Password must be at most 72 bytes."],
+    [{ name: "  " }, "Please fill in all fields."],
+  ])("rejects %o before touching the token", async (overrides, message) => {
+    const result = await completeSignup({}, signupForm(overrides));
+
+    expect(result.error).toBe(message);
+    expect(mocks.completeVerification).not.toHaveBeenCalled();
+  });
+
+  it("sets the password and name, signs in and redirects", async () => {
+    mocks.completeVerification.mockResolvedValue({ userId: 5, sessionVersion: 1 });
+
+    await expect(completeSignup({}, signupForm({ name: " Ada L " }))).rejects.toThrow(
+      "REDIRECT:/platform"
+    );
+    expect(mocks.completeVerification).toHaveBeenCalledWith("good", "new-hash", "Ada L");
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith(5, 1);
   });
 
   it("redirects to an error without a session for a bad token", async () => {
-    mocks.consumeVerificationToken.mockResolvedValue(null);
-    const form = new FormData();
-    form.set("token", "bad");
+    mocks.completeVerification.mockResolvedValue(null);
 
-    await expect(confirmEmailVerification(form)).rejects.toThrow(
+    await expect(completeSignup({}, signupForm())).rejects.toThrow(
       "REDIRECT:/authorization?error=verify_invalid"
     );
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
   });
 
-  it("does not consume anything when the token is missing", async () => {
-    await expect(confirmEmailVerification(new FormData())).rejects.toThrow(
+  it("does not try a missing token", async () => {
+    await expect(completeSignup({}, signupForm({ token: "" }))).rejects.toThrow(
       "REDIRECT:/authorization?error=verify_invalid"
     );
-    expect(mocks.consumeVerificationToken).not.toHaveBeenCalled();
+    expect(mocks.completeVerification).not.toHaveBeenCalled();
   });
 });
 
-function loginForm(email = "Ada@Example.com", password = "correct horse") {
-  const form = new FormData();
-  form.set("email", email);
-  form.set("password", password);
-  return form;
-}
-
 describe("loginUser", () => {
-  const verifiedUser = { id: 3, passwordHash: "h", emailVerified: new Date() };
+  const loginForm = (email = "Ada@Example.com", password = "correct horse") =>
+    form({ email, password });
+  const verifiedUser = { id: 3, passwordHash: "h", emailVerified: new Date(), sessionVersion: 2 };
   const invalid = "Invalid email or password.";
 
   it("rejects empty fields without touching the database", async () => {
@@ -212,7 +235,7 @@ describe("loginUser", () => {
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
   });
 
-  it("gives the same message for an unknown email and an OAuth-only account", async () => {
+  it("gives the same message for an unknown email and a passwordless account", async () => {
     mocks.compare.mockResolvedValue(true);
 
     mocks.userFindUnique.mockResolvedValue(null);
@@ -238,61 +261,97 @@ describe("loginUser", () => {
 
     await expect(loginUser({}, loginForm())).rejects.toThrow("REDIRECT:/platform");
     expect(mocks.clearLoginFailures).toHaveBeenCalledWith("ada@example.com");
-    expect(mocks.setSessionCookie).toHaveBeenCalledWith(3);
+    // Signed with the version read alongside the password, not a fresh one.
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith(3, 2);
   });
 });
 
 describe("resendVerification", () => {
-  const emailForm = (email: string) => {
-    const form = new FormData();
-    form.set("email", email);
-    return form;
-  };
   const generic = "If that address needs verification, we've sent a new link.";
-  const unverified = { id: 4, email: "ada@example.com", name: "Ada", emailVerified: null };
 
-  it("sends a link to an unverified user", async () => {
-    mocks.userFindUnique.mockResolvedValue(unverified);
-    mocks.wasVerificationRecentlySent.mockResolvedValue(false);
-
-    const result = await resendVerification({}, emailForm("Ada@Example.com"));
+  it("uses its own bucket and sends after the response", async () => {
+    const result = await resendVerification({}, form({ email: "Ada@Example.com" }));
 
     expect(result.message).toBe(generic);
-    expect(mocks.recordLoginFailure).toHaveBeenCalledWith("resend:ada@example.com", "unknown");
-    expect(mocks.sendVerificationEmail).toHaveBeenCalledWith(unverified);
+    expect(mocks.recordAttempt).toHaveBeenCalledWith("resend", "ada@example.com", "unknown");
+    expect(mocks.resendVerificationLink).not.toHaveBeenCalled();
+
+    await runAfter();
+
+    expect(mocks.resendVerificationLink).toHaveBeenCalledWith("ada@example.com");
   });
 
-  it("gives the same answer and sends nothing for unknown, verified or recently-sent", async () => {
-    mocks.wasVerificationRecentlySent.mockResolvedValue(false);
+  it("refuses while throttled and queues nothing", async () => {
+    mocks.isThrottled.mockResolvedValue(true);
 
-    mocks.userFindUnique.mockResolvedValue(null);
-    expect((await resendVerification({}, emailForm("x@example.com"))).message).toBe(generic);
-
-    mocks.userFindUnique.mockResolvedValue({ ...unverified, emailVerified: new Date() });
-    expect((await resendVerification({}, emailForm("x@example.com"))).message).toBe(generic);
-
-    mocks.userFindUnique.mockResolvedValue(unverified);
-    mocks.wasVerificationRecentlySent.mockResolvedValue(true);
-    expect((await resendVerification({}, emailForm("x@example.com"))).message).toBe(generic);
-
-    expect(mocks.sendVerificationEmail).not.toHaveBeenCalled();
-  });
-
-  it("refuses while throttled without looking the user up", async () => {
-    mocks.isLoginThrottled.mockResolvedValue(true);
-
-    const result = await resendVerification({}, emailForm("ada@example.com"));
+    const result = await resendVerification({}, form({ email: "ada@example.com" }));
 
     expect(result.message).toMatch(/Too many requests/);
+    expect(mocks.afterQueue).toHaveLength(0);
+  });
+});
+
+describe("requestPasswordReset", () => {
+  const sent = "If an account uses that address, we've sent a reset link. It expires in 1 hour.";
+
+  it("gives the same answer for any address and sends after the response", async () => {
+    const result = await requestPasswordReset({}, form({ email: "Ada@Example.com" }));
+
+    expect(result.message).toBe(sent);
+    expect(mocks.recordAttempt).toHaveBeenCalledWith("reset", "ada@example.com", "unknown");
     expect(mocks.userFindUnique).not.toHaveBeenCalled();
+
+    await runAfter();
+
+    expect(mocks.handlePasswordResetRequest).toHaveBeenCalledWith("ada@example.com");
   });
 
-  it("still answers when the email provider fails", async () => {
-    mocks.userFindUnique.mockResolvedValue(unverified);
-    mocks.wasVerificationRecentlySent.mockResolvedValue(false);
-    mocks.sendVerificationEmail.mockRejectedValue(new Error("resend down"));
-    vi.spyOn(console, "error").mockImplementation(() => {});
+  it("rejects a malformed address without recording anything", async () => {
+    const result = await requestPasswordReset({}, form({ email: "nope" }));
 
-    expect((await resendVerification({}, emailForm("ada@example.com"))).message).toBe(generic);
+    expect(result.error).toBe("Please enter a valid email address.");
+    expect(mocks.recordAttempt).not.toHaveBeenCalled();
+  });
+
+  it("refuses while throttled and queues nothing", async () => {
+    mocks.isThrottled.mockResolvedValue(true);
+
+    const result = await requestPasswordReset({}, form({ email: "ada@example.com" }));
+
+    expect(result.error).toMatch(/Too many requests/);
+    expect(mocks.afterQueue).toHaveLength(0);
+  });
+});
+
+describe("resetPassword", () => {
+  const resetForm = (overrides: Record<string, string> = {}) =>
+    form({ token: "good", password: "new password", "confirm-password": "new password", ...overrides });
+
+  it("validates the fields before touching the token", async () => {
+    const result = await resetPassword({}, resetForm({ "confirm-password": "nope nope" }));
+
+    expect(result.error).toBe("Passwords do not match.");
+    expect(mocks.completePasswordReset).not.toHaveBeenCalled();
+  });
+
+  it("changes the password, signs out and sends to login without a session", async () => {
+    mocks.completePasswordReset.mockResolvedValue({ userId: 3, email: "ada@example.com" });
+
+    await expect(resetPassword({}, resetForm())).rejects.toThrow(
+      "REDIRECT:/authorization?notice=password_reset"
+    );
+    expect(mocks.completePasswordReset).toHaveBeenCalledWith("good", "new-hash");
+    expect(mocks.clearLoginFailures).toHaveBeenCalledWith("ada@example.com");
+    expect(mocks.cookieDelete).toHaveBeenCalledWith("session");
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+  });
+
+  it("redirects to request a new link for a bad token", async () => {
+    mocks.completePasswordReset.mockResolvedValue(null);
+
+    await expect(resetPassword({}, resetForm())).rejects.toThrow(
+      "REDIRECT:/authorization/forgot-password?error=reset_invalid"
+    );
+    expect(mocks.cookieDelete).not.toHaveBeenCalled();
   });
 });

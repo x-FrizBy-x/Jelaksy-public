@@ -151,11 +151,17 @@ export async function findOrCreateOAuthUser(provider: OAuthProvider, profile: OA
         where: { id: existing.id },
         data: {
           emailVerified: existing.emailVerified ?? new Date(),
-          // An unverified password account may have been registered by
-          // someone else using this address; drop their password on takeover.
-          ...(existing.emailVerified ? {} : { passwordHash: null }),
+          // An unverified account may have been registered by someone else
+          // using this address: drop its password, end its sessions and void
+          // its verify links on takeover.
+          ...(existing.emailVerified
+            ? {}
+            : { passwordHash: null, sessionVersion: { increment: 1 } }),
         },
       }),
+      ...(existing.emailVerified
+        ? []
+        : [prisma.emailVerificationToken.deleteMany({ where: { userId: existing.id } })]),
     ]);
 
     return existing.id;
