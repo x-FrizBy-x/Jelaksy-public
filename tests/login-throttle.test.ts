@@ -1,19 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { deleteMany, createMany, transaction } = vi.hoisted(() => ({
+const { deleteMany, createMany, create, count, transaction } = vi.hoisted(() => ({
   deleteMany: vi.fn((args: unknown) => ({ op: "deleteMany", args })),
   createMany: vi.fn((args: unknown) => ({ op: "createMany", args })),
+  create: vi.fn(),
+  count: vi.fn(),
   transaction: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    loginAttempt: { deleteMany, createMany },
+    loginAttempt: { deleteMany, createMany, create, count },
     $transaction: transaction,
   },
 }));
 
-import { LOGIN_WINDOW_MS, recordLoginFailure } from "@/lib/login-throttle";
+import {
+  LOGIN_WINDOW_MS,
+  claimOnce,
+  isThrottled,
+  recordAttempt,
+  recordLoginFailure,
+} from "@/lib/login-throttle";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -35,5 +43,46 @@ describe("recordLoginFailure", () => {
       deleteMany.mock.results[0].value,
       createMany.mock.results[0].value,
     ]);
+  });
+});
+
+describe("scoped buckets", () => {
+  it.each(["register", "resend", "reset"] as const)(
+    "keeps %s attempts out of the login keys",
+    async (scope) => {
+      await recordAttempt(scope, "ada@example.com", "1.2.3.4");
+
+      expect(createMany).toHaveBeenCalledWith({
+        data: [{ key: `${scope}:email:ada@example.com` }, { key: `${scope}:ip:1.2.3.4` }],
+      });
+    }
+  );
+
+  it("throttles at the per-email limit", async () => {
+    count.mockResolvedValueOnce(5).mockResolvedValueOnce(0);
+
+    expect(await isThrottled("reset", "ada@example.com", "1.2.3.4")).toBe(true);
+    expect(count.mock.calls.map(([args]) => args.where.key)).toEqual([
+      "reset:email:ada@example.com",
+      "reset:ip:1.2.3.4",
+    ]);
+  });
+
+  it("allows attempts under both limits", async () => {
+    count.mockResolvedValue(4);
+
+    expect(await isThrottled("register", "ada@example.com", "1.2.3.4")).toBe(false);
+  });
+});
+
+describe("claimOnce", () => {
+  it("claims a free key and refuses one already claimed in the window", async () => {
+    count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+
+    expect(await claimOnce("notice:email:a")).toBe(true);
+    expect(create).toHaveBeenCalledWith({ data: { key: "notice:email:a" } });
+
+    expect(await claimOnce("notice:email:a")).toBe(false);
+    expect(create).toHaveBeenCalledOnce();
   });
 });

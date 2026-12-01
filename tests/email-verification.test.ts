@@ -1,101 +1,168 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  findUnique: vi.fn(),
-  tokenDelete: vi.fn(),
-  deleteMany: vi.fn(),
-  create: vi.fn(),
-  userUpdate: vi.fn(),
-  transaction: vi.fn(),
-  sendEmail: vi.fn(),
+const db = vi.hoisted(() => ({
+  $transaction: vi.fn(),
+  emailVerificationToken: {
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    deleteMany: vi.fn(),
+    create: vi.fn(),
+  },
+  passwordResetToken: { deleteMany: vi.fn() },
+  user: { update: vi.fn(), updateMany: vi.fn() },
 }));
+const sendEmail = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
-vi.mock("@/lib/email", () => ({ sendEmail: mocks.sendEmail }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    $transaction: mocks.transaction,
-    emailVerificationToken: {
-      findUnique: mocks.findUnique,
-      delete: mocks.tokenDelete,
-      deleteMany: mocks.deleteMany,
-      create: mocks.create,
-    },
-    user: { update: mocks.userUpdate },
-  },
+vi.mock("@/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email")>()),
+  sendEmail,
 }));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 import {
-  consumeVerificationToken,
+  completeVerification,
+  findVerificationTarget,
+  sendExistingAccountNotice,
   sendVerificationEmail,
 } from "@/lib/email-verification";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const future = () => new Date(Date.now() + 60_000);
+const past = () => new Date(Date.now() - 1000);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.transaction.mockResolvedValue([]);
+  // Interactive transactions run against the same mock; array ones resolve.
+  db.$transaction.mockImplementation((arg: unknown) =>
+    typeof arg === "function" ? arg(db) : Promise.resolve([])
+  );
+  db.emailVerificationToken.deleteMany.mockResolvedValue({ count: 1 });
 });
 
 describe("sendVerificationEmail", () => {
   it("stores only the token hash and emails a link containing the raw token", async () => {
     await sendVerificationEmail({ id: 7, email: "a@b.co", name: "Ann" });
 
-    const { data } = mocks.create.mock.calls[0][0];
-    const { text, to } = mocks.sendEmail.mock.calls[0][0];
+    const { data } = db.emailVerificationToken.create.mock.calls[0][0];
+    const { text, to } = sendEmail.mock.calls[0][0];
     const token = /token=([0-9a-f]+)/.exec(text)?.[1];
 
     expect(to).toBe("a@b.co");
     expect(token).toHaveLength(64);
     expect(data.tokenHash).toBe(sha256(token!));
-    expect(data.tokenHash).not.toBe(token);
     expect(text).toContain("http://app.test/authorization/verify?token=");
+    expect(text).toContain("choose a password");
     expect(data.expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
   it("invalidates earlier links for the user", async () => {
     await sendVerificationEmail({ id: 7, email: "a@b.co", name: "Ann" });
 
-    expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+    expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
   });
 });
 
-describe("consumeVerificationToken", () => {
-  it("returns null for an unknown token", async () => {
-    mocks.findUnique.mockResolvedValue(null);
+describe("sendExistingAccountNotice", () => {
+  it("points the owner to password reset and escapes the name", async () => {
+    await sendExistingAccountNotice({ email: "a@b.co", name: "<Ann>" });
 
-    expect(await consumeVerificationToken("nope")).toBeNull();
-    expect(mocks.userUpdate).not.toHaveBeenCalled();
+    const { to, text, html } = sendEmail.mock.calls[0][0];
+
+    expect(to).toBe("a@b.co");
+    expect(text).toContain("http://app.test/authorization/forgot-password");
+    expect(html).not.toContain("<Ann>");
+  });
+});
+
+describe("findVerificationTarget", () => {
+  it("returns the name for a usable link without using it up", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue({
+      expiresAt: future(),
+      user: { name: "Ann", emailVerified: null },
+    });
+
+    expect(await findVerificationTarget("good")).toEqual({ name: "Ann" });
+    expect(db.emailVerificationToken.findUnique.mock.calls[0][0].where).toEqual({
+      tokenHash: sha256("good"),
+    });
+    expect(db.emailVerificationToken.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["unknown", null],
+    ["expired", { expiresAt: past(), user: { name: "Ann", emailVerified: null } }],
+    ["already verified", { expiresAt: future(), user: { name: "Ann", emailVerified: new Date() } }],
+  ])("returns null for an %s link", async (_label, record) => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(record);
+
+    expect(await findVerificationTarget("x")).toBeNull();
+  });
+});
+
+describe("completeVerification", () => {
+  const record = (overrides = {}) => ({
+    id: 1,
+    userId: 7,
+    expiresAt: future(),
+    user: { emailVerified: null },
+    ...overrides,
+  });
+
+  it("returns null for an unknown token", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(null);
+
+    expect(await completeVerification("nope", "hash", "Ann")).toBeNull();
+    expect(db.user.update).not.toHaveBeenCalled();
   });
 
   it("rejects and removes an expired token", async () => {
-    mocks.findUnique.mockResolvedValue({
-      id: 1,
-      userId: 7,
-      expiresAt: new Date(Date.now() - 1000),
-    });
+    db.emailVerificationToken.findUnique.mockResolvedValue(record({ expiresAt: past() }));
 
-    expect(await consumeVerificationToken("old")).toBeNull();
-    expect(mocks.tokenDelete).toHaveBeenCalledWith({ where: { id: 1 } });
-    expect(mocks.userUpdate).not.toHaveBeenCalled();
+    expect(await completeVerification("old", "hash", "Ann")).toBeNull();
+    expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { id: 1 } });
+    expect(db.user.update).not.toHaveBeenCalled();
   });
 
-  it("looks the token up by hash, verifies the user and clears their tokens", async () => {
-    mocks.findUnique.mockResolvedValue({
-      id: 1,
-      userId: 7,
-      expiresAt: new Date(Date.now() + 60_000),
-    });
+  it("never changes the password of an already-verified account", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(
+      record({ user: { emailVerified: new Date() } })
+    );
 
-    expect(await consumeVerificationToken("good")).toBe(7);
-    expect(mocks.findUnique).toHaveBeenCalledWith({
-      where: { tokenHash: sha256("good") },
+    expect(await completeVerification("good", "hash", "Ann")).toBeNull();
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it("loses to a concurrent use of the same token", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(record());
+    db.emailVerificationToken.deleteMany.mockResolvedValue({ count: 0 });
+
+    expect(await completeVerification("good", "hash", "Ann")).toBeNull();
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it("sets the password and name, verifies, ends sessions and voids every link", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(record());
+    db.user.update.mockResolvedValue({ sessionVersion: 3 });
+
+    expect(await completeVerification("good", "hash", "Ann L")).toEqual({
+      userId: 7,
+      sessionVersion: 3,
     });
-    expect(mocks.userUpdate).toHaveBeenCalledWith({
-      where: { id: 7 },
+    expect(db.emailVerificationToken.findUnique.mock.calls[0][0].where).toEqual({
+      tokenHash: sha256("good"),
+    });
+    expect(db.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 7, emailVerified: null },
       data: { emailVerified: expect.any(Date) },
     });
-    expect(mocks.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+    expect(db.user.update).toHaveBeenCalledWith({
+      where: { id: 7 },
+      data: { passwordHash: "hash", sessionVersion: { increment: 1 }, name: "Ann L" },
+      select: { sessionVersion: true },
+    });
+    expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+    expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
   });
 });

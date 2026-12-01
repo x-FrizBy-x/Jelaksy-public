@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   userCreate: vi.fn(),
   userUpdate: vi.fn(),
   transaction: vi.fn(),
+  tokenDeleteMany: vi.fn(),
 }));
 
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
@@ -14,6 +15,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: mocks.transaction,
     oAuthAccount: { findUnique: mocks.accountFind, create: mocks.accountCreate },
+    emailVerificationToken: { deleteMany: mocks.tokenDeleteMany },
     user: {
       findUnique: mocks.userFind,
       create: mocks.userCreate,
@@ -95,5 +97,17 @@ describe("findOrCreateOAuthUser", () => {
 
     expect(data.passwordHash).toBeNull();
     expect(data.emailVerified).toBeInstanceOf(Date);
+    // Whoever registered first loses their sessions and verify links.
+    expect(data.sessionVersion).toEqual({ increment: 1 });
+    expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
+  });
+
+  it("leaves a verified account's sessions and links alone", async () => {
+    mocks.userFind.mockResolvedValue({ id: 4, emailVerified: new Date() });
+
+    await findOrCreateOAuthUser("google", profile);
+
+    expect(mocks.userUpdate.mock.calls[0][0].data).not.toHaveProperty("sessionVersion");
+    expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
   });
 });

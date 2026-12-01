@@ -1,0 +1,153 @@
+import { createHash } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({
+  $transaction: vi.fn(),
+  passwordResetToken: {
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    deleteMany: vi.fn(),
+    create: vi.fn(),
+  },
+  emailVerificationToken: { deleteMany: vi.fn() },
+  user: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+}));
+const sendEmail = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
+vi.mock("@/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email")>()),
+  sendEmail,
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
+
+import {
+  RESET_TTL_MS,
+  completePasswordReset,
+  handlePasswordResetRequest,
+  isPasswordResetTokenUsable,
+  sendPasswordResetEmail,
+} from "@/lib/password-reset";
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const user = { id: 7, email: "a@b.co", name: "Ann" };
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  db.$transaction.mockImplementation((arg: unknown) =>
+    typeof arg === "function" ? arg(db) : Promise.resolve([])
+  );
+  db.passwordResetToken.deleteMany.mockResolvedValue({ count: 1 });
+});
+
+describe("sendPasswordResetEmail", () => {
+  it("stores only the hash, voids older links and expires in an hour", async () => {
+    await sendPasswordResetEmail(user);
+
+    const { data } = db.passwordResetToken.create.mock.calls[0][0];
+    const { text, to } = sendEmail.mock.calls[0][0];
+    const token = /token=([0-9a-f]+)/.exec(text)?.[1];
+
+    expect(to).toBe("a@b.co");
+    expect(text).toContain("http://app.test/authorization/reset-password?token=");
+    expect(data.tokenHash).toBe(sha256(token!));
+    expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+    expect(data.expiresAt.getTime() - Date.now()).toBeGreaterThan(RESET_TTL_MS - 5000);
+    expect(data.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(RESET_TTL_MS);
+  });
+});
+
+describe("handlePasswordResetRequest", () => {
+  it("sends nothing for an unknown address", async () => {
+    db.user.findUnique.mockResolvedValue(null);
+
+    await handlePasswordResetRequest("x@b.co");
+
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing inside the cooldown", async () => {
+    db.user.findUnique.mockResolvedValue(user);
+    db.passwordResetToken.findFirst.mockResolvedValue({ id: 1 });
+
+    await handlePasswordResetRequest("a@b.co");
+
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends a link otherwise", async () => {
+    db.user.findUnique.mockResolvedValue(user);
+    db.passwordResetToken.findFirst.mockResolvedValue(null);
+
+    await handlePasswordResetRequest("a@b.co");
+
+    expect(sendEmail).toHaveBeenCalledOnce();
+  });
+});
+
+describe("isPasswordResetTokenUsable", () => {
+  it("accepts a live token and refuses unknown or expired ones", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() + 60_000) });
+    expect(await isPasswordResetTokenUsable("good")).toBe(true);
+
+    db.passwordResetToken.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() - 1) });
+    expect(await isPasswordResetTokenUsable("old")).toBe(false);
+
+    db.passwordResetToken.findUnique.mockResolvedValue(null);
+    expect(await isPasswordResetTokenUsable("nope")).toBe(false);
+  });
+});
+
+describe("completePasswordReset", () => {
+  const record = (overrides = {}) => ({
+    id: 1,
+    userId: 7,
+    expiresAt: new Date(Date.now() + 60_000),
+    user: { email: "a@b.co" },
+    ...overrides,
+  });
+
+  it("returns null for an unknown token", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue(null);
+
+    expect(await completePasswordReset("nope", "hash")).toBeNull();
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects and removes an expired token", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue(record({ expiresAt: new Date(Date.now() - 1) }));
+
+    expect(await completePasswordReset("old", "hash")).toBeNull();
+    expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { id: 1 } });
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it("loses to a concurrent use of the same token", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue(record());
+    db.passwordResetToken.deleteMany.mockResolvedValue({ count: 0 });
+
+    expect(await completePasswordReset("good", "hash")).toBeNull();
+    expect(db.user.update).not.toHaveBeenCalled();
+  });
+
+  it("sets the password, ends sessions, verifies the email and voids every link", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue(record());
+    db.user.update.mockResolvedValue({ sessionVersion: 3 });
+
+    expect(await completePasswordReset("good", "hash")).toEqual({ userId: 7, email: "a@b.co" });
+    expect(db.passwordResetToken.findUnique.mock.calls[0][0].where).toEqual({
+      tokenHash: sha256("good"),
+    });
+    expect(db.user.update).toHaveBeenCalledWith({
+      where: { id: 7 },
+      data: { passwordHash: "hash", sessionVersion: { increment: 1 } },
+      select: { sessionVersion: true },
+    });
+    expect(db.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 7, emailVerified: null },
+      data: { emailVerified: expect.any(Date) },
+    });
+    expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+    expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+  });
+});
