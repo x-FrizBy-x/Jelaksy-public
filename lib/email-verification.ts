@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { sendEmail } from "@/lib/email";
 import { applyNewPassword } from "@/lib/password";
 
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -36,8 +36,8 @@ export async function sendVerificationEmail(user: {
   await sendEmail({
     to: user.email,
     subject: "Verify your email for Jelaksy",
-    text: `Hi ${user.name},\n\nConfirm your email and choose a password to finish creating your account:\n${link}\n\nThe link expires in 24 hours. If you didn't sign up, ignore this email.`,
-    html: `<p>Hi ${escapeHtml(user.name)},</p><p><a href="${link}">Confirm your email and choose a password</a> to finish creating your account.</p><p>The link expires in 24 hours. If you didn't sign up, ignore this email.</p>`,
+    text: `Hi,\n\nConfirm your email and choose a password to finish creating your account:\n${link}\n\nThe link expires in 24 hours. If you didn't sign up, ignore this email.`,
+    html: `<p>Hi,</p><p><a href="${link}">Confirm your email and choose a password</a> to finish creating your account.</p><p>The link expires in 24 hours. If you didn't sign up, ignore this email.</p>`,
   });
 }
 
@@ -49,8 +49,8 @@ export async function sendExistingAccountNotice(user: { email: string; name: str
   await sendEmail({
     to: user.email,
     subject: "Someone tried to sign up to Jelaksy with your email",
-    text: `Hi ${user.name},\n\nSomeone tried to create a Jelaksy account with this email address, which already has an account.\n\nIf this was you, log in, or reset your password here:\n${forgot}\n\nIf it wasn't you, you can ignore this email. Nothing about your account changed.`,
-    html: `<p>Hi ${escapeHtml(user.name)},</p><p>Someone tried to create a Jelaksy account with this email address, which already has an account.</p><p>If this was you, log in, or <a href="${forgot}">reset your password</a>.</p><p>If it wasn't you, you can ignore this email. Nothing about your account changed.</p>`,
+    text: `Hi,\n\nSomeone tried to create a Jelaksy account with this email address, which already has an account.\n\nIf this was you, log in, or reset your password here:\n${forgot}\n\nIf it wasn't you, you can ignore this email. Nothing about your account changed.`,
+    html: `<p>Hi,</p><p>Someone tried to create a Jelaksy account with this email address, which already has an account.</p><p>If this was you, log in, or <a href="${forgot}">reset your password</a>.</p><p>If it wasn't you, you can ignore this email. Nothing about your account changed.</p>`,
   });
 }
 

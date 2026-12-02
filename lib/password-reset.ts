@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { sendEmail } from "@/lib/email";
 import { hashToken, newToken } from "@/lib/email-verification";
 import { applyNewPassword } from "@/lib/password";
 
@@ -27,8 +27,8 @@ export async function sendPasswordResetEmail(user: { id: number; email: string; 
   await sendEmail({
     to: user.email,
     subject: "Reset your Jelaksy password",
-    text: `Hi ${user.name},\n\nChoose a new password here:\n${link}\n\nThe link expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same.`,
-    html: `<p>Hi ${escapeHtml(user.name)},</p><p><a href="${link}">Choose a new password</a>.</p><p>The link expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same.</p>`,
+    text: `Hi,\n\nChoose a new password here:\n${link}\n\nThe link expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same.`,
+    html: `<p>Hi,</p><p><a href="${link}">Choose a new password</a>.</p><p>The link expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same.</p>`,
   });
 }
 
