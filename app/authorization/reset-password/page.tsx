@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PlanetMark from "@/components/objects";
-import { isPasswordResetTokenUsable } from "@/lib/password-reset";
+import { findPasswordResetTarget } from "@/lib/password-reset";
 import SetPasswordForm from "../SetPasswordForm";
 
 type ResetPasswordPageProps = {
@@ -14,7 +14,9 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
 	const params = await searchParams;
 	const token = (Array.isArray(params.token) ? params.token[0] : params.token) ?? "";
 
-	if (!token || !(await isPasswordResetTokenUsable(token))) {
+	const target = token ? await findPasswordResetTarget(token) : null;
+
+	if (!target) {
 		redirect("/authorization/forgot-password?error=reset_invalid");
 	}
 
@@ -30,7 +32,10 @@ export default async function ResetPasswordPage({ searchParams }: ResetPasswordP
 			<section className="authorization-panel" aria-labelledby="reset-title">
 				<span className="eyebrow"><i /> Account recovery</span>
 				<h1 id="reset-title">New password</h1>
-				<p className="authorization-intro">This signs you out everywhere. You&apos;ll log in with the new password.</p>
+				<p className="authorization-intro">
+					Resetting the password for <strong>{target.maskedEmail}</strong>. This signs you out everywhere. You&apos;ll log in with the new password.
+					If that isn&apos;t your email, close this page.
+				</p>
 
 				<SetPasswordForm mode="reset" token={token} />
 

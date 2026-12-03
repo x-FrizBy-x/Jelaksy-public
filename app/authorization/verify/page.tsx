@@ -31,7 +31,10 @@ export default async function VerifyEmailPage({ searchParams }: VerifyPageProps)
 			<section className="authorization-panel" aria-labelledby="verify-title">
 				<span className="eyebrow"><i /> Last step</span>
 				<h1 id="verify-title">Choose a password</h1>
-				<p className="authorization-intro">Your email is confirmed once you set a password. Check your name too.</p>
+				<p className="authorization-intro">
+					Setting up the account for <strong>{target.maskedEmail}</strong>. Your email is confirmed once you set a password. Check your name too.
+					If that isn&apos;t your email, close this page.
+				</p>
 
 				<SetPasswordForm mode="signup" token={token} name={target.name} />
 			</section>

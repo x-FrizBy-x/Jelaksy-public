@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
-import { sendEmail } from "@/lib/email";
+import { maskEmail, sendEmail } from "@/lib/email";
 import { applyNewPassword } from "@/lib/password";
 
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -56,17 +56,18 @@ export async function sendExistingAccountNotice(user: { email: string; name: str
 
 // For the verify page: the account the link belongs to, or null if the link is
 // unknown, expired, or its account is already verified. Uses nothing up.
+// The masked email lets the reader notice a link to someone else's account.
 export async function findVerificationTarget(token: string) {
   const record = await prisma.emailVerificationToken.findUnique({
     where: { tokenHash: hashToken(token) },
-    select: { expiresAt: true, user: { select: { name: true, emailVerified: true } } },
+    select: { expiresAt: true, user: { select: { name: true, email: true, emailVerified: true } } },
   });
 
   if (!record || record.expiresAt.getTime() < Date.now() || record.user.emailVerified) {
     return null;
   }
 
-  return { name: record.user.name };
+  return { name: record.user.name, maskedEmail: maskEmail(record.user.email) };
 }
 
 // Uses the token up, sets the password (and the name, which whoever registered

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
-import { sendEmail } from "@/lib/email";
+import { maskEmail, sendEmail } from "@/lib/email";
 import { hashToken, newToken } from "@/lib/email-verification";
 import { applyNewPassword } from "@/lib/password";
 
@@ -57,14 +57,20 @@ export async function handlePasswordResetRequest(email: string) {
   await sendPasswordResetEmail(user);
 }
 
-// For the reset page: whether the link can still be used. Uses nothing up.
-export async function isPasswordResetTokenUsable(token: string) {
+// For the reset page: the account the link belongs to (masked email, so the
+// reader can notice a link to someone else's account), or null if the link is
+// unknown or expired. Uses nothing up.
+export async function findPasswordResetTarget(token: string) {
   const record = await prisma.passwordResetToken.findUnique({
     where: { tokenHash: hashToken(token) },
-    select: { expiresAt: true },
+    select: { expiresAt: true, user: { select: { email: true } } },
   });
 
-  return record !== null && record.expiresAt.getTime() >= Date.now();
+  if (!record || record.expiresAt.getTime() < Date.now()) {
+    return null;
+  }
+
+  return { maskedEmail: maskEmail(record.user.email) };
 }
 
 // Uses the token up and sets the password, which also verifies the email and
