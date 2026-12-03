@@ -33,3 +33,16 @@ export async function sendEmail({ to, subject, html, text }: Email) {
 export function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
+
+// Shows enough of an address to recognize it without spelling it out:
+// "alexander@gmail.com" -> "a•••r@gmail.com", "al@x.co" -> "a•@x.co".
+export function maskEmail(email: string) {
+  const at = email.lastIndexOf("@");
+  if (at < 1) {
+    return "•••";
+  }
+
+  const local = email.slice(0, at);
+  const hidden = local.length <= 2 ? `${local[0]}•` : `${local[0]}•••${local[local.length - 1]}`;
+  return `${hidden}${email.slice(at)}`;
+}

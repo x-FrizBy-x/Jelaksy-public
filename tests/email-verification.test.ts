@@ -77,13 +77,16 @@ describe("sendExistingAccountNotice", () => {
 });
 
 describe("findVerificationTarget", () => {
-  it("returns the name for a usable link without using it up", async () => {
+  it("returns the name and masked email for a usable link without using it up", async () => {
     db.emailVerificationToken.findUnique.mockResolvedValue({
       expiresAt: future(),
-      user: { name: "Ann", emailVerified: null },
+      user: { name: "Ann", email: "annabel@example.com", emailVerified: null },
     });
 
-    expect(await findVerificationTarget("good")).toEqual({ name: "Ann" });
+    expect(await findVerificationTarget("good")).toEqual({
+      name: "Ann",
+      maskedEmail: "a•••l@example.com",
+    });
     expect(db.emailVerificationToken.findUnique.mock.calls[0][0].where).toEqual({
       tokenHash: sha256("good"),
     });

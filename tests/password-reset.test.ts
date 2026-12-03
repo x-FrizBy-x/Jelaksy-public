@@ -25,7 +25,7 @@ import {
   RESET_TTL_MS,
   completePasswordReset,
   handlePasswordResetRequest,
-  isPasswordResetTokenUsable,
+  findPasswordResetTarget,
   sendPasswordResetEmail,
 } from "@/lib/password-reset";
 
@@ -85,16 +85,18 @@ describe("handlePasswordResetRequest", () => {
   });
 });
 
-describe("isPasswordResetTokenUsable", () => {
-  it("accepts a live token and refuses unknown or expired ones", async () => {
-    db.passwordResetToken.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() + 60_000) });
-    expect(await isPasswordResetTokenUsable("good")).toBe(true);
+describe("findPasswordResetTarget", () => {
+  const user = { email: "annabel@example.com" };
 
-    db.passwordResetToken.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() - 1) });
-    expect(await isPasswordResetTokenUsable("old")).toBe(false);
+  it("returns the masked email for a live token and null for unknown or expired ones", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() + 60_000), user });
+    expect(await findPasswordResetTarget("good")).toEqual({ maskedEmail: "a•••l@example.com" });
+
+    db.passwordResetToken.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() - 1), user });
+    expect(await findPasswordResetTarget("old")).toBeNull();
 
     db.passwordResetToken.findUnique.mockResolvedValue(null);
-    expect(await isPasswordResetTokenUsable("nope")).toBe(false);
+    expect(await findPasswordResetTarget("nope")).toBeNull();
   });
 });
 
