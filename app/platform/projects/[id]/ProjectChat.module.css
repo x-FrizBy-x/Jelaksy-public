@@ -702,7 +702,8 @@
   to { opacity: 0.3; }
 }
 
-@media (max-width: 900px) {
+/* The shell sidebar takes ~205px, so stack the columns earlier. */
+@media (max-width: 1100px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -770,23 +771,11 @@
    background, glass panels, gradient primary action, quiet destructive one.
    ------------------------------------------------------------------------ */
 
+/* Sits inside the platform shell (app/platform/AppShell.tsx), which supplies
+   the space background; this only adds a violet glow behind the roadmap. */
 .page {
   position: relative;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% -10%, #12294a 0%, #0a1629 38%, #050914 72%);
-}
-
-/* Star dots, offset in two layers so they do not read as a grid. */
-.page::before {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(223, 245, 255, 0.9) 1px, transparent 1.2px),
-    radial-gradient(rgba(165, 148, 249, 0.7) 1px, transparent 1.2px);
-  background-position: 17px 23px, 93px 131px;
-  background-size: 163px 157px, 241px 223px;
-  content: "";
-  opacity: 0.22;
-  pointer-events: none;
 }
 
 /* Soft violet glow behind the roadmap column. */

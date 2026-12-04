@@ -793,3 +793,7 @@ a { color: inherit; text-decoration: none; }
   .lp-pricing-actions { flex-direction: column; }
   .lp-pricing-actions .button { width: 100%; }
 }
+
+/* The app shell (app/platform/layout.tsx) reuses .placeholder-page for its
+   background but not its padding; this beats the mobile padding-top above. */
+.placeholder-page.workspace-layout { padding: 0; }

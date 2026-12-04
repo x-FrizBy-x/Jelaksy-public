@@ -1,18 +1,23 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
-import {logoutUser} from "@/app/authorization/actions";
 import { prisma } from "@/lib/prisma";
-import ProjectsDashboard from "./ProjectsDashboard";
-import { ProjectRoadmapSchema } from "@/lib/project-planning";
+import ProjectsDashboard, { type View } from "./ProjectsDashboard";
+import { ProjectRoadmapSchema, summarizeRoadmap } from "@/lib/project-planning";
 import { PLAN_LIMITS } from "@/lib/plans";
 
 
-export default async function Platform() {
+// Unknown views (including the removed ?view=deadlines) fall back to overview.
+const VIEWS: View[] = ["overview", "projects"];
+
+export default async function Platform({ searchParams }: PageProps<"/platform">) {
   const user = await getCurrentUser();
 
   if (!user) {
     redirect("/authorization");
   }
+
+  const requested = (await searchParams).view;
+  const view = VIEWS.find((v) => v === requested) ?? "overview";
 
   const projects = await prisma.project.findMany({
     where: { ownerId: user.id },
@@ -22,38 +27,41 @@ export default async function Platform() {
       name: true,
       description: true,
       createdAt: true,
+      updatedAt: true,
       roadmap: true,
     },
   });
-  const latestProject = projects[0];
-  const latestRoadmap = latestProject
-    ? ProjectRoadmapSchema.safeParse(latestProject.roadmap)
-    : null;
-  const latestTask = latestProject
-    ? {
-        projectId: latestProject.id,
-        projectName: latestProject.name,
-        task: latestRoadmap?.success
-          ? latestRoadmap.data.phases.flatMap((phase) => phase.tasks)[0] ?? null
-          : null,
-      }
-    : null;
+  const withProgress = projects.map((project) => {
+    const roadmap = ProjectRoadmapSchema.safeParse(project.roadmap);
+    return {
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      createdAt: project.createdAt.toISOString(),
+      updatedAt: project.updatedAt,
+      progress: roadmap.success ? summarizeRoadmap(roadmap.data) : null,
+    };
+  });
+
+  // "Continue" card: the most recently touched project that still has an open
+  // task, else the most recently touched one.
+  const byRecent = [...withProgress].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  const continueProject = byRecent.find((p) => p.progress?.nextTask) ?? byRecent[0] ?? null;
 
   return (
-  <main className="placeholder-page workspace-layout">
-    <div className="placeholder-glow" aria-hidden="true" />
     <ProjectsDashboard
+      view={view}
       userName={user.name}
       userPlan={user.plan}
       maxProjects={PLAN_LIMITS[user.plan].maxProjects}
-      logoutAction={logoutUser}
-      latestTask={latestTask}
-      initialProjects={projects.map((project) => ({
+      continueProjectId={continueProject?.id ?? null}
+      initialProjects={withProgress.map((project) => ({
         id: project.id,
         name: project.name,
         description: project.description,
-        createdAt: project.createdAt.toISOString(),
+        createdAt: project.createdAt,
+        progress: project.progress,
       }))}
     />
-  </main>
-);}
+  );
+}
