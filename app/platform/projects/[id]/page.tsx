@@ -33,7 +33,7 @@ export default async function ProjectPage({
     : [];
 
   return (
-    <main className={styles.page}>
+    <div className={styles.page}>
       <ProjectChat
         project={{
           id: project.id,
@@ -43,6 +43,6 @@ export default async function ProjectPage({
         initialRoadmap={roadmapResult.success ? roadmapResult.data : null}
         initialMessages={storedMessages}
       />
-    </main>
+    </div>
   );
 }

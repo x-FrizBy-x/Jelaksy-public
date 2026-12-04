@@ -3,6 +3,7 @@ import {
   mergeGeneratedRoadmap,
   normalizeRoadmapTaskProgress,
   setTaskCompleted,
+  summarizeRoadmap,
   type GeneratedProjectRoadmap,
   type ProjectRoadmap,
 } from "@/lib/project-planning";
@@ -185,5 +186,51 @@ describe("mergeGeneratedRoadmap", () => {
       null
     );
     expect(completion(merged)).toEqual([[false]]);
+  });
+});
+
+describe("summarizeRoadmap", () => {
+  it("counts done tasks and points at the first unfinished task and its phase", () => {
+    expect(summarizeRoadmap(twoPhases([[true, true], [true, false]]))).toEqual({
+      done: 3,
+      total: 4,
+      percent: 75,
+      currentPhase: "B",
+      nextTask: "b2",
+    });
+  });
+
+  it("skips completed tasks even when they come first (not just task one)", () => {
+    expect(summarizeRoadmap(twoPhases([[true, false], [false, false]]))).toMatchObject({
+      nextTask: "a2",
+      currentPhase: "A",
+    });
+  });
+
+  it("reports no next task when everything is done", () => {
+    expect(summarizeRoadmap(twoPhases([[true, true], [true, true]]))).toMatchObject({
+      done: 4,
+      percent: 100,
+      currentPhase: null,
+      nextTask: null,
+    });
+  });
+
+  it("honours the legacy phase-level completed flag", () => {
+    const r = roadmap([
+      { title: "Old", description: "", tasks: ["x", "y"], completed: true },
+      { title: "New", description: "", tasks: ["z"] },
+    ]);
+    expect(summarizeRoadmap(r)).toMatchObject({ done: 2, total: 3, nextTask: "z", currentPhase: "New" });
+  });
+
+  it("returns 0% for a roadmap without tasks", () => {
+    expect(summarizeRoadmap(roadmap([]))).toEqual({
+      done: 0,
+      total: 0,
+      percent: 0,
+      currentPhase: null,
+      nextTask: null,
+    });
   });
 });
