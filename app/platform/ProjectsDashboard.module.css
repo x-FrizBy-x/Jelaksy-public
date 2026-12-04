@@ -34,7 +34,7 @@
   color: var(--text);
   font-size: 1.4rem;
   font-weight: 750;
-  letter-spacing: -0.07em;
+  letter-spacing: var(--tracking-tight);
   text-decoration: none;
 }
 
@@ -44,7 +44,7 @@
   width: 32px;
   height: 32px;
   border: 1px solid rgba(112, 223, 255, 0.5);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: linear-gradient(145deg, #174c6d, #0b1d35);
   box-shadow: 0 0 25px rgba(69, 188, 232, 0.12);
 }
@@ -121,7 +121,7 @@
   min-height: 38px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: #9eb1c9;
   font: inherit;
@@ -178,7 +178,7 @@
   min-height: 54px;
   padding: 8px 10px;
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   list-style: none;
 }
@@ -225,7 +225,7 @@
 .firstProject {
   padding: clamp(25px, 5vw, 44px);
   border: 1px solid var(--border);
-  border-radius: 17px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(145deg, rgba(18, 38, 62, 0.76), rgba(8, 20, 36, 0.78));
 }
 
@@ -240,7 +240,7 @@
   color: #edf5ff;
   font-size: clamp(1.3rem, 3vw, 1.8rem);
   font-weight: 600;
-  letter-spacing: -0.045em;
+  letter-spacing: var(--tracking-snug);
   overflow-wrap: anywhere;
 }
 
@@ -260,7 +260,7 @@
   min-height: 42px;
   padding: 0 16px;
   border: 1px solid rgba(112, 223, 255, 0.34);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: linear-gradient(135deg, rgba(28, 103, 143, 0.48), rgba(15, 44, 72, 0.65));
   color: #e0f8ff;
   font-size: 0.82rem;
@@ -299,13 +299,8 @@
   color: #f0f6ff;
   font-size: clamp(2.5rem, 5vw, 4.3rem);
   font-weight: 400;
-  letter-spacing: -0.075em;
+  letter-spacing: var(--tracking-tight);
   line-height: 1.08;
-}
-
-.heading em {
-  color: var(--accent);
-  font-style: italic;
 }
 
 .subtitle {
@@ -350,7 +345,7 @@
   min-height: 42px;
   padding: 0 16px;
   border: 1px solid rgba(112, 223, 255, 0.34);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: linear-gradient(
     135deg,
     rgba(28, 103, 143, 0.48),
@@ -398,7 +393,7 @@
   min-height: 225px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(
     145deg,
     rgba(18, 38, 62, 0.76),
@@ -447,7 +442,7 @@
   left: 0;
   padding: 6px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: #0b1a2b;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
 }
@@ -460,7 +455,7 @@
   min-height: 39px;
   padding: 0 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: #b9cbe0;
   font: inherit;
@@ -548,7 +543,7 @@
   width: 37px;
   height: 37px;
   border: 1px solid rgba(112, 223, 255, 0.2);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: url("/icons/project-card.svg") center / 22px 22px no-repeat,
     rgba(112, 223, 255, 0.07);
 }
@@ -591,7 +586,7 @@
   min-height: 250px;
   padding: 35px 24px;
   border: 1px dashed var(--border);
-  border-radius: 17px;
+  border-radius: var(--radius-lg);
   background: rgba(9, 23, 39, 0.35);
   text-align: center;
 }
@@ -611,7 +606,7 @@
   width: 54px;
   height: 54px;
   border: 1px solid rgba(112, 223, 255, 0.23);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: url("/icons/projects-empty.svg") center / 32px 32px no-repeat,
     rgba(112, 223, 255, 0.07);
 }
@@ -640,7 +635,7 @@
   margin-top: 16px;
   padding: 0 14px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text);
   font: inherit;
@@ -665,7 +660,7 @@
   max-width: 480px;
   padding: 34px;
   border: 1px solid rgba(112, 223, 255, 0.2);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: linear-gradient(145deg, #10233a, #081323);
   box-shadow: 0 24px 90px rgba(0, 0, 0, 0.4);
   text-align: left;
@@ -678,7 +673,7 @@
   width: 34px;
   height: 34px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.035);
   color: #b7c9dd;
   font-size: 1.35rem;
@@ -689,7 +684,7 @@
   margin: 0;
   font-size: 2rem;
   font-weight: 450;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.03em;
 }
 
 .modalDescription {
@@ -722,7 +717,7 @@
   width: 100%;
   padding: 12px 13px;
   border: 1px solid rgba(151, 190, 225, 0.2);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   outline: none;
   background: rgba(2, 10, 21, 0.55);
   color: var(--text);
@@ -909,4 +904,24 @@
   color: inherit;
   text-decoration: none;
   cursor: pointer;
+}
+/* Primary actions use the shared accent gradient (see globals.css tokens). */
+.createButton,
+.taskLink {
+  border-color: transparent;
+  background: var(--accent-gradient);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 8px 24px rgba(120, 170, 255, 0.2);
+  color: #07111f;
+}
+
+.createButton > span:first-child,
+.taskLink span {
+  color: inherit;
+}
+
+.createButton:hover,
+.taskLink:hover {
+  border-color: transparent;
+  background: var(--accent-gradient);
+  filter: brightness(1.08);
 }

@@ -73,7 +73,7 @@ export default function Home() {
 
 			<section className="intro section-band" id="about">
 				<div className="section-label"></div>
-				<div className="intro-copy"><span className="eyebrow muted">A clearer way forward</span><h2>Turn your ideas<br />into reality.</h2></div>
+				<div className="intro-copy"><span className="eyebrow muted">A clearer way forward</span><h2>Turn your ideas into <em>reality.</em></h2></div>
 				<div className="intro-detail"><p>Jelaksy helps you turn an idea into a structured roadmap and guides you through building it step by step.</p><a className="button button-primary" href="/authorization">Start exploring <ArrowIcon /></a></div>
 			</section>
 
