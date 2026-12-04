@@ -961,7 +961,8 @@ a.navItem {
     top: 51px; /* top bar: 50px + 1px border */
     align-self: start;
     height: calc(100vh - 51px);
-    overflow-y: auto;
+    /* No overflow clipping: the account pop-up must extend past the sidebar. */
+    z-index: 20;
   }
 }
 
@@ -991,4 +992,220 @@ a.navItem {
 .userMenuTriggerActive {
   border-color: rgba(112, 223, 255, 0.12);
   background: linear-gradient(100deg, rgba(37, 120, 164, 0.25), rgba(37, 120, 164, 0.06));
+}
+
+/* ------------------------------------------------------------------------
+   Account menu (AccountMenu in AppShell.tsx): glass pop-up with an identity
+   header, grouped items with line icons, and a plan chip.
+   ------------------------------------------------------------------------ */
+.userMenuTrigger {
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.userMenuTrigger:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.userMenuChevron {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--subtle);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.6;
+  transition: transform 200ms ease;
+}
+
+/* Points up (the panel opens upward); flips when open. */
+.userMenu[open] .userMenuChevron {
+  transform: rotate(180deg);
+}
+
+.userMenuPanel {
+  bottom: calc(100% + 10px);
+  min-width: 248px;
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
+    rgba(9, 18, 34, 0.94);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 24px 60px rgba(0, 0, 0, 0.5);
+  transform-origin: bottom left;
+  animation: menu-in 160ms ease;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+.userMenuHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 10px 14px;
+}
+
+.avatarLarge {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  font-size: 1rem;
+}
+
+.userMenuHeader .userMenuIdentity small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.userMenuGroup {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 6px 0 0;
+  border-top: 1px solid var(--line);
+}
+
+.userMenuGroup + .userMenuGroup {
+  margin-top: 6px;
+}
+
+.userMenuItem {
+  gap: 12px;
+  min-height: 40px;
+  color: #c9d8e8;
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.userMenuItem:hover,
+.userMenuItem:focus-visible {
+  outline: none;
+  background: rgba(142, 220, 255, 0.08);
+  color: var(--foreground);
+}
+
+.userMenuItem:hover .menuIcon,
+.userMenuItem:focus-visible .menuIcon {
+  color: var(--cyan);
+}
+
+.menuIcon {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  color: var(--muted);
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  transition: color 140ms ease;
+}
+
+.userMenuItem > .planBadge,
+.upgradeChip {
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.userMenuItem > .planBadge {
+  border: 0;
+  background: var(--accent-gradient);
+  color: #07111f;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.upgradeChip {
+  border: 1px solid rgba(142, 220, 255, 0.4);
+  background: rgba(142, 220, 255, 0.08);
+  color: var(--cyan);
+}
+
+.userMenuItem.logoutItem {
+  color: #e3a7ac;
+}
+
+.userMenuItem.logoutItem .menuIcon {
+  color: #c98a90;
+}
+
+.userMenuItem.logoutItem:hover,
+.userMenuItem.logoutItem:focus-visible {
+  background: rgba(190, 56, 64, 0.14);
+  color: #ffc2c7;
+}
+
+.userMenuItem.logoutItem:hover .menuIcon,
+.userMenuItem.logoutItem:focus-visible .menuIcon {
+  color: #ffc2c7;
+}
+
+@media (max-width: 640px) {
+  /* The account button sits near the top on phones: open the panel downward. */
+  .userMenuPanel {
+    top: calc(100% + 8px);
+    bottom: auto;
+    width: min(100%, 300px);
+    transform-origin: top left;
+  }
+
+  .userMenuChevron {
+    transform: rotate(180deg);
+  }
+
+  .userMenu[open] .userMenuChevron {
+    transform: none;
+  }
+}
+
+/* Older rule fixed every span in a menu item at 17px (for text glyphs). */
+.userMenuItem > .upgradeChip {
+  width: auto;
+}
+
+/* Desktop: the pop-up matches the sidebar width (stays inside its border
+   line), so spacing is tightened to fit ~180px. */
+@media (min-width: 641px) {
+  .userMenuPanel {
+    min-width: 0;
+  }
+
+  .userMenuHeader {
+    gap: 10px;
+    padding: 10px 8px 12px;
+  }
+
+  .avatarLarge {
+    flex-basis: 34px;
+    width: 34px;
+    height: 34px;
+    font-size: 0.9rem;
+  }
+
+  .userMenuItem {
+    gap: 10px;
+    padding: 0 8px;
+    font-size: 0.8rem;
+  }
+
+  .userMenuItem > .planBadge,
+  .userMenuItem > .upgradeChip {
+    padding: 2px 7px;
+    font-size: 0.64rem;
+  }
 }

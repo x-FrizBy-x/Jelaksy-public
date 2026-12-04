@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import PlanetMark from "@/components/objects";
@@ -11,24 +11,14 @@ import styles from "./ProjectsDashboard.module.css";
 // account menu. The dashboard's views are URLs
 // (/platform?view=projects) so the sidebar works from any page, including
 // a project.
-export default function AppShell({
-  userName,
-  userPlan,
-  logoutAction,
-  children,
-}: {
+type Account = {
   userName: string;
+  userEmail: string;
   userPlan: PlanName;
   logoutAction: () => Promise<void>;
-  children: ReactNode;
-}) {
-  // The layout persists across navigations, so close the menu ourselves.
-  const menuRef = useRef<HTMLDetailsElement>(null);
-  const closeMenu = () => menuRef.current?.removeAttribute("open");
-  // Settings lives in the account menu, so the account button carries the
-  // "you are here" highlight on that page.
-  const onSettings = usePathname().startsWith("/platform/settings");
+};
 
+export default function AppShell({ children, ...account }: Account & { children: ReactNode }) {
   return (
     <div className={styles.workspace}>
       <header className={styles.topbar}>
@@ -49,38 +39,7 @@ export default function AppShell({
           </nav>
 
           <div className={styles.sidebarBottom}>
-            <details className={styles.userMenu} ref={menuRef}>
-              <summary className={`${styles.userMenuTrigger} ${onSettings ? styles.userMenuTriggerActive : ""}`}>
-                <span className={styles.avatar} aria-hidden="true">
-                  {(userName.trim()[0] ?? "").toUpperCase()}
-                </span>
-                <span className={styles.userMenuIdentity}>
-                  <strong>{userName || "Your account"}</strong>
-                  <small>Account options</small>
-                </span>
-              </summary>
-              <div className={styles.userMenuPanel}>
-                <Link className={styles.userMenuItem} href="/platform/settings" onClick={closeMenu}>
-                  <span aria-hidden="true">⚙</span> Settings
-                </Link>
-                <Link className={styles.userMenuItem} href="/platform/settings#plan" onClick={closeMenu}>
-                  <PlanIcon plan={userPlan} className={styles.planIcon} />
-                  Your plan
-                  <span
-                    className={`${styles.planBadge} ${
-                      userPlan === "Basic" ? "" : styles.planBadgePaid
-                    }`}
-                  >
-                    {userPlan}
-                  </span>
-                </Link>
-                <form action={logoutAction} className={styles.logoutForm}>
-                  <button className={`${styles.userMenuItem} ${styles.logoutItem}`} type="submit">
-                    <span>↪</span> Log out
-                  </button>
-                </form>
-              </div>
-            </details>
+            <AccountMenu {...account} />
           </div>
         </aside>
 
@@ -88,6 +47,103 @@ export default function AppShell({
       </div>
 
     </div>
+  );
+}
+
+const initial = (name: string) => (name.trim()[0] ?? "").toUpperCase();
+
+// Account pop-up at the bottom of the sidebar. A <details> element keeps it
+// working without JS; Escape and outside clicks close it, which <details>
+// does not do on its own.
+function AccountMenu({ userName, userEmail, userPlan, logoutAction }: Account) {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  // The layout persists across navigations, so close the menu ourselves.
+  const close = () => menuRef.current?.removeAttribute("open");
+  // Settings lives in this menu, so the account button carries the
+  // "you are here" highlight on that page.
+  const onSettings = usePathname().startsWith("/platform/settings");
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) close();
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        close();
+        menuRef.current?.querySelector("summary")?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <details
+      className={styles.userMenu}
+      ref={menuRef}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className={`${styles.userMenuTrigger} ${onSettings ? styles.userMenuTriggerActive : ""}`}
+        aria-label={`Account menu for ${userName || "your account"}`}
+      >
+        <span className={styles.avatar} aria-hidden="true">{initial(userName)}</span>
+        <span className={styles.userMenuIdentity}>
+          <strong>{userName || "Your account"}</strong>
+          <small>{userPlan} plan</small>
+        </span>
+        <svg className={styles.userMenuChevron} viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m4.5 10 3.5-3.5 3.5 3.5" />
+        </svg>
+      </summary>
+
+      <div className={styles.userMenuPanel}>
+        <div className={styles.userMenuHeader}>
+          <span className={`${styles.avatar} ${styles.avatarLarge}`} aria-hidden="true">
+            {initial(userName)}
+          </span>
+          <span className={styles.userMenuIdentity}>
+            <strong>{userName || "Your account"}</strong>
+            <small title={userEmail}>{userEmail}</small>
+          </span>
+        </div>
+
+        <div className={styles.userMenuGroup}>
+          <Link className={styles.userMenuItem} href="/platform/settings" onClick={close}>
+            <svg className={styles.menuIcon} viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.5" />
+              <path d="M10 2.5v2m0 11v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4M4.7 15.3l1.4-1.4m7.8-7.8 1.4-1.4" />
+            </svg>
+            Settings
+          </Link>
+          <Link className={styles.userMenuItem} href="/platform/settings#plan" onClick={close}>
+            <PlanIcon plan={userPlan} className={styles.menuIcon} />
+            Your plan
+            {userPlan === "Basic" ? (
+              <span className={styles.upgradeChip}>Upgrade</span>
+            ) : (
+              <span className={styles.planBadge}>{userPlan}</span>
+            )}
+          </Link>
+        </div>
+
+        <form action={logoutAction} className={styles.userMenuGroup}>
+          <button className={`${styles.userMenuItem} ${styles.logoutItem}`} type="submit">
+            <svg className={styles.menuIcon} viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" />
+              <path d="M12 6.5 15.5 10 12 13.5M15.5 10H8" />
+            </svg>
+            Log out
+          </button>
+        </form>
+      </div>
+    </details>
   );
 }
 

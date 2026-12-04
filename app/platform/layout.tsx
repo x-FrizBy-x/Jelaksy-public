@@ -14,7 +14,12 @@ export default async function PlatformLayout({ children }: LayoutProps<"/platfor
   return (
     <main className="placeholder-page workspace-layout">
       <div className="placeholder-glow" aria-hidden="true" />
-      <AppShell userName={user.name} userPlan={user.plan} logoutAction={logoutUser}>
+      <AppShell
+        userName={user.name}
+        userEmail={user.email}
+        userPlan={user.plan}
+        logoutAction={logoutUser}
+      >
         {children}
       </AppShell>
     </main>
