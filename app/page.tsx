@@ -1,17 +1,19 @@
 import Link from "next/link";
 import {navItems} from "@/components/constants";
+import SiteHeader from "@/components/SiteHeader";
 import PlanetMark, {ArrowIcon} from "@/components/objects";
 
 
+
+// Footer brand: scrolls back to the top of the landing page.
 function Brand() {
 	return (
-		<a className="brand" href="#top" aria-label="Jelaksy home">
+		<a className="brand" href="#top" aria-label="Back to top">
 			<PlanetMark />
 			<span>Jelaksy</span>
 		</a>
 	);
 }
-
 
 function WorkspacePreview() {
 	return (
@@ -53,13 +55,7 @@ export default function Home() {
 	return (
 		<main id="top" className="site-shell">
 			<div className="space-field" aria-hidden="true"><span className="star-layer one" /><span className="star-layer two" /><span className="nebula nebula-one" /><span className="nebula nebula-two" /></div>
-			<header className="site-header">
-				<Brand />
-				<nav className="main-nav" aria-label="Main navigation">
-					{navItems.map(([label, href]) => <a href={href} key={href}>{label}</a>)}
-				</nav>
-				<div className="header-actions"><a className="login-link" href="/authorization">Log in</a><a className="button button-small" href="/authorization?mode=register">Get Started <ArrowIcon /></a></div>
-			</header>
+			<SiteHeader className="site-header" />
 
 			<section className="hero">
 				<div className="hero-orbit orbit-large" aria-hidden="true" /><div className="hero-orbit orbit-small" aria-hidden="true" />
