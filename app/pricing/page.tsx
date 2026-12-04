@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import {useState} from "react";
-import {navItems} from "@/components/constants";
-import PlanetMark, {ArrowIcon} from "@/components/objects";
+import {ArrowIcon} from "@/components/objects";
+import SiteHeader from "@/components/SiteHeader";
 
 	type Plan = {
 		name: string;
@@ -66,23 +66,7 @@ import PlanetMark, {ArrowIcon} from "@/components/objects";
 		return (
 			<main className="pricing-page">
 				<div className="pricing-field" aria-hidden="true" />
-				<header className="pricing-header">
-					<Link className="brand" href="/" aria-label="Jelaksy home">
-						<PlanetMark />
-						<span>Jelaksy</span>
-					</Link>
-					<nav className="pricing-nav" aria-label="Pricing navigation">
-						{navItems.map(([label, href]) => (
-							<Link className={href === "/pricing" ? "pricing-nav-active" : undefined} href={href} key={href}>
-								{label}
-							</Link>
-						))}
-					</nav>
-					<div className="header-actions pricing-actions">
-						<Link className="login-link" href="/authorization">Log in</Link>
-						<Link className="button button-small" href="/authorization">Get Started <ArrowIcon /></Link>
-					</div>
-				</header>
+				<SiteHeader className="pricing-header" />
 
 				<section className="pricing-content" aria-labelledby="pricing-title">
 					<span className="eyebrow"><i /> Plans for your next chapter</span>
