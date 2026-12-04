@@ -1,18 +1,22 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
-import {logoutUser} from "@/app/authorization/actions";
 import { prisma } from "@/lib/prisma";
-import ProjectsDashboard from "./ProjectsDashboard";
+import ProjectsDashboard, { type View } from "./ProjectsDashboard";
 import { ProjectRoadmapSchema } from "@/lib/project-planning";
 import { PLAN_LIMITS } from "@/lib/plans";
 
 
-export default async function Platform() {
+const VIEWS: View[] = ["overview", "projects", "deadlines"];
+
+export default async function Platform({ searchParams }: PageProps<"/platform">) {
   const user = await getCurrentUser();
 
   if (!user) {
     redirect("/authorization");
   }
+
+  const requested = (await searchParams).view;
+  const view = VIEWS.find((v) => v === requested) ?? "overview";
 
   const projects = await prisma.project.findMany({
     where: { ownerId: user.id },
@@ -40,13 +44,11 @@ export default async function Platform() {
     : null;
 
   return (
-  <main className="placeholder-page workspace-layout">
-    <div className="placeholder-glow" aria-hidden="true" />
     <ProjectsDashboard
+      view={view}
       userName={user.name}
       userPlan={user.plan}
       maxProjects={PLAN_LIMITS[user.plan].maxProjects}
-      logoutAction={logoutUser}
       latestTask={latestTask}
       initialProjects={projects.map((project) => ({
         id: project.id,
@@ -55,5 +57,5 @@ export default async function Platform() {
         createdAt: project.createdAt.toISOString(),
       }))}
     />
-  </main>
-);}
+  );
+}

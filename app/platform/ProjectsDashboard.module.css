@@ -925,3 +925,64 @@
   background: var(--accent-gradient);
   filter: brightness(1.08);
 }
+
+/* Page area beside the sidebar (AppShell). Pages set their own padding. */
+.main {
+  min-width: 0;
+}
+
+/* Sidebar items are links now. */
+a.navItem {
+  text-decoration: none;
+}
+
+/* Avatar shows the user's initial. */
+.avatar {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(142, 220, 255, 0.25), rgba(165, 148, 249, 0.25));
+  color: #eaf6ff;
+  font-family: var(--font-accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Keep the top bar and sidebar in view on long pages (e.g. a project), so
+   the navigation and the account menu never scroll away. */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+@media (min-width: 641px) {
+  .sidebar {
+    position: sticky;
+    top: 51px; /* top bar: 50px + 1px border */
+    align-self: start;
+    height: calc(100vh - 51px);
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Stacked layout: the tabs make the "WORKSPACE" label redundant. */
+  .sidebarLabel {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  /* The layout has a full-screen min-height; pack rows to the top instead of
+     stretching the sidebar (and its tabs) to fill it. */
+  .layout,
+  .sidebar {
+    align-content: start;
+  }
+
+  /* One-line greeting shrank to ~16px on phones; let it wrap at a readable size. */
+  .overviewWelcome .heading {
+    font-size: clamp(2rem, 9vw, 2.6rem);
+    white-space: normal;
+  }
+}
