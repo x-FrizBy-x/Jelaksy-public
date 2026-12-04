@@ -1209,3 +1209,270 @@ a.navItem {
     font-size: 0.64rem;
   }
 }
+
+/* ------------------------------------------------------------------------
+   Dashboard: stats, continue card, project cards with progress.
+   ------------------------------------------------------------------------ */
+.latestTask,
+.firstProject,
+.projectCard {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)), var(--surface);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-card);
+}
+
+.projectCard:hover {
+  border-color: rgba(142, 220, 255, 0.4);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), var(--surface);
+  transform: translateY(-2px);
+}
+
+.overview {
+  width: min(100%, 980px);
+}
+
+.overviewWelcome {
+  margin-bottom: 28px;
+}
+
+/* Stat tiles */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.stat {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.stat > span {
+  color: var(--subtle);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stat strong {
+  color: var(--foreground);
+  font-family: var(--font-accent);
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.stat small {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.stat .progressTrack {
+  margin-top: 6px;
+}
+
+/* Continue card */
+.latestTask h2 {
+  margin-bottom: 18px;
+}
+
+.nextTask {
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid rgba(142, 220, 255, 0.22);
+  border-radius: var(--radius-md);
+  background: linear-gradient(120deg, rgba(142, 220, 255, 0.08), rgba(165, 148, 249, 0.08));
+}
+
+.nextTask span {
+  color: var(--cyan);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.nextTask p {
+  margin: 6px 0 0;
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.latestTask .progressTrack {
+  margin-bottom: 24px;
+}
+
+/* Progress */
+.progressTrack {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(142, 220, 255, 0.1);
+}
+
+.progressTrack > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-gradient);
+  box-shadow: 0 0 10px rgba(142, 200, 255, 0.45);
+}
+
+.cardProgressLabel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.cardProgressLabel strong {
+  color: var(--foreground);
+  font-family: var(--font-accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* Recent projects */
+.recent {
+  margin-top: 40px;
+}
+
+.recent .sectionHeading {
+  margin-bottom: 18px;
+}
+
+.headingActions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.viewAll {
+  color: var(--cyan);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.viewAll:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.recent .projectGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Project card */
+.projectCard {
+  min-height: 0;
+}
+
+.projectCardLink {
+  padding: 20px 22px 18px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.projectCard .cardTop {
+  padding: 0 0 16px;
+}
+
+.statusPill {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  font-size: 0.7rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.statusIdle {
+  color: var(--subtle);
+}
+
+.statusActive {
+  border-color: rgba(142, 220, 255, 0.35);
+  background: rgba(142, 220, 255, 0.08);
+  color: var(--cyan);
+}
+
+.statusDone {
+  border-color: rgba(127, 224, 187, 0.35);
+  background: rgba(127, 224, 187, 0.1);
+  color: var(--success);
+}
+
+.projectDescription {
+  display: -webkit-box;
+  margin-bottom: 18px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.cardProgress {
+  margin-bottom: 16px;
+}
+
+.cardHint {
+  margin: 0 0 16px;
+  color: var(--subtle);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.cardFooter {
+  border-top-color: var(--line);
+  color: var(--subtle);
+}
+
+.cardPhase {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1200px) {
+  .recent .projectGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 950px) {
+  .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stats .stat:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .recent .projectGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+
+  .headingActions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

@@ -147,7 +147,7 @@ function AccountMenu({ userName, userEmail, userPlan, logoutAction }: Account) {
   );
 }
 
-type NavKey = "overview" | "projects" | "deadlines";
+type NavKey = "overview" | "projects";
 
 function ActiveSidebarLinks() {
   const pathname = usePathname();
@@ -155,7 +155,6 @@ function ActiveSidebarLinks() {
   let active: NavKey = "overview";
   if (pathname.startsWith("/platform/settings")) return <SidebarLinks active={null} />;
   if (pathname.startsWith("/platform/projects") || view === "projects") active = "projects";
-  else if (view === "deadlines") active = "deadlines";
   return <SidebarLinks active={active} />;
 }
 
@@ -171,17 +170,6 @@ const navLinks: { key: NavKey; label: string; href: string; icon: ReactNode }[] 
     label: "Projects",
     href: "/platform?view=projects",
     icon: <path d="M4 4.5h16v15H4zM8 8h8M8 12h8M8 16h5" />,
-  },
-  {
-    key: "deadlines",
-    label: "Deadlines",
-    href: "/platform?view=deadlines",
-    icon: (
-      <>
-        <path d="M7 3.5v4m10-4v4M4 9h16M5 5.5h14a1 1 0 0 1 1 1v13H4v-13a1 1 0 0 1 1-1Z" />
-        <path d="m8.5 14 2 2 5-5" />
-      </>
-    ),
   },
 ];
 

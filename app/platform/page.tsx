@@ -2,11 +2,12 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import ProjectsDashboard, { type View } from "./ProjectsDashboard";
-import { ProjectRoadmapSchema } from "@/lib/project-planning";
+import { ProjectRoadmapSchema, summarizeRoadmap } from "@/lib/project-planning";
 import { PLAN_LIMITS } from "@/lib/plans";
 
 
-const VIEWS: View[] = ["overview", "projects", "deadlines"];
+// Unknown views (including the removed ?view=deadlines) fall back to overview.
+const VIEWS: View[] = ["overview", "projects"];
 
 export default async function Platform({ searchParams }: PageProps<"/platform">) {
   const user = await getCurrentUser();
@@ -26,22 +27,26 @@ export default async function Platform({ searchParams }: PageProps<"/platform">)
       name: true,
       description: true,
       createdAt: true,
+      updatedAt: true,
       roadmap: true,
     },
   });
-  const latestProject = projects[0];
-  const latestRoadmap = latestProject
-    ? ProjectRoadmapSchema.safeParse(latestProject.roadmap)
-    : null;
-  const latestTask = latestProject
-    ? {
-        projectId: latestProject.id,
-        projectName: latestProject.name,
-        task: latestRoadmap?.success
-          ? latestRoadmap.data.phases.flatMap((phase) => phase.tasks)[0] ?? null
-          : null,
-      }
-    : null;
+  const withProgress = projects.map((project) => {
+    const roadmap = ProjectRoadmapSchema.safeParse(project.roadmap);
+    return {
+      id: project.id,
+      name: project.name,
+      description: project.description,
+      createdAt: project.createdAt.toISOString(),
+      updatedAt: project.updatedAt,
+      progress: roadmap.success ? summarizeRoadmap(roadmap.data) : null,
+    };
+  });
+
+  // "Continue" card: the most recently touched project that still has an open
+  // task, else the most recently touched one.
+  const byRecent = [...withProgress].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  const continueProject = byRecent.find((p) => p.progress?.nextTask) ?? byRecent[0] ?? null;
 
   return (
     <ProjectsDashboard
@@ -49,12 +54,13 @@ export default async function Platform({ searchParams }: PageProps<"/platform">)
       userName={user.name}
       userPlan={user.plan}
       maxProjects={PLAN_LIMITS[user.plan].maxProjects}
-      latestTask={latestTask}
-      initialProjects={projects.map((project) => ({
+      continueProjectId={continueProject?.id ?? null}
+      initialProjects={withProgress.map((project) => ({
         id: project.id,
         name: project.name,
         description: project.description,
-        createdAt: project.createdAt.toISOString(),
+        createdAt: project.createdAt,
+        progress: project.progress,
       }))}
     />
   );
