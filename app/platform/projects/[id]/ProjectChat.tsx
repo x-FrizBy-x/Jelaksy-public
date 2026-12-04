@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Markdown from "react-markdown";
 import {
   isRoadmapPhaseComplete,
   isRoadmapTaskComplete,
@@ -258,7 +259,14 @@ export default function ProjectChat({
                     key={`${index}-${message.role}`}
                   >
                     <span>{message.role === "user" ? "YOU" : "JELAKSY"}</span>
-                    <p>{message.content}</p>
+                    {message.role === "user" ? (
+                      <p>{message.content}</p>
+                    ) : (
+                      // Assistant replies are markdown. react-markdown escapes raw HTML by default.
+                      <div className={styles.bubble}>
+                        <Markdown>{message.content}</Markdown>
+                      </div>
+                    )}
                   </article>
                 ))}
                 {pendingMessage !== null && (
@@ -323,6 +331,33 @@ export default function ProjectChat({
               <p className={styles.roadmapKicker}>PROJECT ROADMAP</p>
               <h3>{roadmap.title}</h3>
               <p className={styles.roadmapSummary}>{roadmap.summary}</p>
+              {(() => {
+                const total = roadmap.phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
+                const done = roadmap.phases.reduce(
+                  (sum, phase) =>
+                    sum + phase.tasks.filter((_, t) => isRoadmapTaskComplete(phase, t)).length,
+                  0
+                );
+                const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+                return (
+                  <div className={styles.progress}>
+                    <div className={styles.progressLabel}>
+                      <span>{done} of {total} tasks done</span>
+                      <strong>{percent}%</strong>
+                    </div>
+                    <div
+                      className={styles.progressTrack}
+                      role="progressbar"
+                      aria-label="Roadmap progress"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={percent}
+                    >
+                      <span style={{ width: `${percent}%` }} />
+                    </div>
+                  </div>
+                );
+              })()}
               {roadmapError && <p className={styles.error} role="alert">{roadmapError}</p>}
               <div className={styles.roadmapActions}>
                 <button

@@ -10,7 +10,7 @@
   min-height: 38px;
   padding: 0 13px;
   border: 1px solid rgba(112, 223, 255, 0.25);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: rgba(112, 223, 255, 0.07);
   color: #cdefff;
   font-size: 0.78rem;
@@ -62,7 +62,7 @@
   margin: 0;
   font-size: clamp(2rem, 4vw, 3.25rem);
   font-weight: 450;
-  letter-spacing: -0.07em;
+  letter-spacing: var(--tracking-tight);
   overflow-wrap: anywhere;
 }
 
@@ -72,7 +72,7 @@
   min-height: 37px;
   padding: 0 13px;
   border: 1px solid rgba(151, 190, 225, 0.2);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.035);
   color: #c5d6e9;
   font: inherit;
@@ -106,7 +106,7 @@
   width: min(100%, 440px);
   padding: 30px;
   border: 1px solid rgba(255, 130, 130, 0.24);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(145deg, #142238, #091422);
   box-shadow: 0 24px 90px rgba(0, 0, 0, 0.45);
 }
@@ -115,7 +115,7 @@
   margin: 0;
   font-size: 1.5rem;
   font-weight: 500;
-  letter-spacing: -0.04em;
+  letter-spacing: var(--tracking-snug);
 }
 
 .deleteDialog > p:not(.eyebrow, .deleteError) {
@@ -172,7 +172,7 @@
   min-width: 0;
   min-height: 590px;
   border: 1px solid rgba(151, 190, 225, 0.15);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(145deg, rgba(14, 30, 50, 0.9), rgba(7, 17, 31, 0.9));
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.13);
 }
@@ -202,7 +202,7 @@
   width: 36px;
   height: 36px;
   border: 1px solid rgba(112, 223, 255, 0.2);
-  border-radius: 11px;
+  border-radius: var(--radius-md);
   background: rgba(112, 223, 255, 0.07);
   color: #70dfff;
 }
@@ -257,7 +257,7 @@
   width: 47px;
   height: 47px;
   border: 1px solid rgba(112, 223, 255, 0.22);
-  border-radius: 15px;
+  border-radius: var(--radius-lg);
   background: url("/icons/roadmap-welcome.svg") center / 26px 26px no-repeat,
     rgba(112, 223, 255, 0.035);
 }
@@ -288,7 +288,7 @@
   margin-top: 22px;
   padding: 0 13px;
   border: 1px solid rgba(112, 223, 255, 0.2);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: rgba(112, 223, 255, 0.055);
   color: #c8efff;
   font: inherit;
@@ -407,7 +407,7 @@
   min-height: 34px;
   padding: 0 11px;
   border: 1px solid rgba(112, 223, 255, 0.3);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: rgba(41, 126, 166, 0.27);
   color: #dff8ff;
   font: inherit;
@@ -441,7 +441,7 @@
   margin: 0;
   font-size: 1.5rem;
   font-weight: 450;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.03em;
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
@@ -479,7 +479,7 @@
   width: 29px;
   height: 29px;
   border: 1px solid rgba(112, 223, 255, 0.22);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   color: #70dfff;
   font-size: 0.65rem;
 }
@@ -745,5 +745,393 @@
   .composerFooter > span {
     max-width: 160px;
     line-height: 1.5;
+  }
+}
+
+/* Send button: primary action, shared accent gradient. */
+.composerFooter button {
+  border-color: transparent;
+  background: var(--accent-gradient);
+  color: #07111f;
+  font-weight: 650;
+}
+
+.composerFooter button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* The textarea resizes with its panel; hide the manual drag handle. */
+.composer textarea {
+  resize: none;
+}
+
+/* ------------------------------------------------------------------------
+   Visual refresh. Matches the shared component layer in globals.css: space
+   background, glass panels, gradient primary action, quiet destructive one.
+   ------------------------------------------------------------------------ */
+
+.page {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% -10%, #12294a 0%, #0a1629 38%, #050914 72%);
+}
+
+/* Star dots, offset in two layers so they do not read as a grid. */
+.page::before {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(223, 245, 255, 0.9) 1px, transparent 1.2px),
+    radial-gradient(rgba(165, 148, 249, 0.7) 1px, transparent 1.2px);
+  background-position: 17px 23px, 93px 131px;
+  background-size: 163px 157px, 241px 223px;
+  content: "";
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+/* Soft violet glow behind the roadmap column. */
+.page::after {
+  position: absolute;
+  top: 120px;
+  right: -140px;
+  width: 520px;
+  height: 420px;
+  border-radius: 50%;
+  background: #4b3a9e;
+  content: "";
+  filter: blur(110px);
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.workspace {
+  position: relative;
+  z-index: 1;
+}
+
+/* Header */
+.eyebrow {
+  color: var(--cyan);
+}
+
+.projectHeading h1 {
+  font-weight: 500;
+}
+
+.backLink {
+  min-height: 40px;
+  padding: 0 15px;
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(10px);
+  color: var(--foreground);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
+.backLink:hover {
+  border-color: rgba(142, 220, 255, 0.55);
+  background: rgba(142, 220, 255, 0.08);
+  color: var(--foreground);
+}
+
+/* Destructive action stays quiet until hovered. */
+.deleteButton {
+  min-height: 40px;
+  border-color: transparent;
+  background: transparent;
+  color: #d98a92;
+  font-size: 0.8rem;
+}
+
+.deleteButton:hover {
+  border-color: rgba(255, 120, 130, 0.35);
+  background: rgba(190, 56, 64, 0.14);
+  color: #ffb3b9;
+}
+
+.deleteDialog {
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+}
+
+/* Panels */
+.chatPanel,
+.roadmapPanel {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)),
+    rgba(10, 21, 38, 0.72);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-card);
+}
+
+.panelHeader {
+  border-bottom-color: var(--line);
+}
+
+.panelHeader h2 {
+  font-weight: 600;
+}
+
+.assistantMark,
+.roadmapIcon {
+  border-color: rgba(142, 220, 255, 0.25);
+  border-radius: var(--radius-md);
+  background-color: rgba(142, 220, 255, 0.08);
+}
+
+/* Messages */
+.message > span {
+  color: var(--subtle);
+  font-weight: 600;
+}
+
+.message > p,
+.bubble {
+  margin: 7px 0 0;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 4px var(--radius-lg) var(--radius-lg);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dbe8f6;
+  font-size: 0.84rem;
+  line-height: 1.7;
+}
+
+.userMessage > p {
+  border-color: rgba(142, 220, 255, 0.28);
+  border-radius: var(--radius-lg) 4px var(--radius-lg) var(--radius-lg);
+  background: linear-gradient(135deg, rgba(142, 220, 255, 0.16), rgba(165, 148, 249, 0.16));
+  color: #eef6ff;
+}
+
+/* Markdown inside assistant replies. */
+.bubble p {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  white-space: normal;
+}
+
+/* :not(:first-child) outranks `.bubble p { margin: 0 }` so blocks keep their gap. */
+.bubble > :not(:first-child) {
+  margin-top: 0.7em;
+}
+
+.bubble ul,
+.bubble ol {
+  margin-bottom: 0;
+  padding-left: 1.3em;
+}
+
+/* Tailwind's preflight strips list markers; restore them in replies. */
+.bubble ol {
+  list-style: decimal;
+}
+
+.bubble ul {
+  list-style: disc;
+}
+
+.bubble li::marker {
+  color: var(--cyan);
+}
+
+.bubble li + li {
+  margin-top: 0.25em;
+}
+
+.bubble strong {
+  color: #fff;
+  font-weight: 600;
+}
+
+.bubble code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(142, 220, 255, 0.1);
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.9em;
+}
+
+.bubble a {
+  color: var(--cyan);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Composer: an inset field with a focus ring. */
+.composer {
+  margin: 0 14px 14px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: rgba(3, 9, 19, 0.55);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.composer:focus-within {
+  border-color: rgba(142, 220, 255, 0.6);
+  box-shadow: 0 0 0 4px rgba(142, 220, 255, 0.1);
+}
+
+.composer textarea {
+  font-size: 0.86rem;
+}
+
+.composer textarea::placeholder {
+  color: var(--subtle);
+}
+
+.composerFooter > span {
+  color: var(--subtle);
+}
+
+.composerFooter button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 14px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 6px 18px rgba(120, 170, 255, 0.2);
+  font-size: 0.75rem;
+}
+
+.composerFooter button:disabled {
+  box-shadow: none;
+  filter: saturate(0.4);
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.suggestion {
+  border-radius: var(--radius-pill);
+}
+
+/* Roadmap */
+.roadmapKicker {
+  color: var(--subtle);
+}
+
+.roadmapContent > h3 {
+  font-weight: 600;
+  letter-spacing: var(--tracking-snug);
+}
+
+.roadmapSummary {
+  margin-bottom: 18px;
+  color: var(--muted);
+}
+
+.progress {
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.progressLabel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.progressLabel strong {
+  color: var(--foreground);
+  font-family: var(--font-accent);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.progressTrack {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: rgba(142, 220, 255, 0.1);
+}
+
+.progressTrack > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-gradient);
+  box-shadow: 0 0 12px rgba(142, 200, 255, 0.5);
+  transition: width 0.4s ease;
+}
+
+.phaseNumber {
+  border-color: var(--line-strong);
+  border-radius: 50%;
+  color: var(--muted);
+  font-family: var(--font-accent);
+  font-weight: 600;
+}
+
+.phaseCompleted .phaseNumber {
+  border-color: transparent;
+  background: var(--accent-gradient);
+  color: #07111f;
+}
+
+.phase h4 {
+  font-size: 0.88rem;
+}
+
+.phaseCompleted h4 {
+  color: var(--foreground);
+}
+
+.phaseCount {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-size: 0.64rem;
+}
+
+.phase p,
+.phase ul {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.taskCompletion {
+  color: #c4d3e3;
+}
+
+.phaseCompletion input,
+.taskCompletion input {
+  border-color: rgba(172, 208, 239, 0.4);
+  border-radius: 5px;
+}
+
+.taskCompletion input:not(:disabled):hover {
+  border-color: var(--cyan);
+}
+
+.phaseCompletion input:checked,
+.taskCompletion input:checked {
+  border-color: transparent;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.2 2.8 2.8 6.2-6.1' fill='none' stroke='%23081727' stroke-linecap='round' stroke-linejoin='round' stroke-width='2'/%3E%3C/svg%3E"),
+    var(--accent-gradient);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px, cover;
+}
+
+.taskCompleted .taskCompletion > span {
+  color: var(--subtle);
+  text-decoration-color: rgba(142, 220, 255, 0.45);
+}
+
+/* Keyboard hint means little on touch screens and crowds the send button. */
+@media (max-width: 640px) {
+  .composerFooter > span {
+    visibility: hidden;
   }
 }
