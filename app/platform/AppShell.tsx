@@ -1,14 +1,14 @@
 "use client";
 
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import PlanetMark from "@/components/objects";
 import PlanIcon, { type PlanName } from "@/components/PlanIcon";
 import styles from "./ProjectsDashboard.module.css";
 
-// Frame shared by every /platform page: top bar, sidebar navigation, account
-// menu and the settings dialog. The dashboard's views are URLs
+// Frame shared by every /platform page: top bar, sidebar navigation and the
+// account menu. The dashboard's views are URLs
 // (/platform?view=projects) so the sidebar works from any page, including
 // a project.
 export default function AppShell({
@@ -22,7 +22,12 @@ export default function AppShell({
   logoutAction: () => Promise<void>;
   children: ReactNode;
 }) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The layout persists across navigations, so close the menu ourselves.
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => menuRef.current?.removeAttribute("open");
+  // Settings lives in the account menu, so the account button carries the
+  // "you are here" highlight on that page.
+  const onSettings = usePathname().startsWith("/platform/settings");
 
   return (
     <div className={styles.workspace}>
@@ -44,8 +49,8 @@ export default function AppShell({
           </nav>
 
           <div className={styles.sidebarBottom}>
-            <details className={styles.userMenu}>
-              <summary className={styles.userMenuTrigger}>
+            <details className={styles.userMenu} ref={menuRef}>
+              <summary className={`${styles.userMenuTrigger} ${onSettings ? styles.userMenuTriggerActive : ""}`}>
                 <span className={styles.avatar} aria-hidden="true">
                   {(userName.trim()[0] ?? "").toUpperCase()}
                 </span>
@@ -55,13 +60,10 @@ export default function AppShell({
                 </span>
               </summary>
               <div className={styles.userMenuPanel}>
-                <button
-                  className={styles.userMenuItem}
-                  onClick={() => setSettingsOpen(true)}
-                >
-                  <span>⚙</span> Settings
-                </button>
-                <Link className={styles.userMenuItem} href="/pricing">
+                <Link className={styles.userMenuItem} href="/platform/settings" onClick={closeMenu}>
+                  <span aria-hidden="true">⚙</span> Settings
+                </Link>
+                <Link className={styles.userMenuItem} href="/platform/settings#plan" onClick={closeMenu}>
                   <PlanIcon plan={userPlan} className={styles.planIcon} />
                   Your plan
                   <span
@@ -85,36 +87,6 @@ export default function AppShell({
         <div className={styles.main}>{children}</div>
       </div>
 
-      {settingsOpen && (
-        <div className={styles.modalBackdrop}>
-          <section
-            className={styles.modal}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-title"
-          >
-            <button
-              className={styles.modalClose}
-              onClick={() => setSettingsOpen(false)}
-              aria-label="Close settings"
-            >
-              ×
-            </button>
-            <p className={styles.eyebrow}>YOUR PREFERENCES</p>
-            <h2 id="settings-title">Settings.</h2>
-            <p className={styles.modalDescription}>
-              Workspace settings will live here. We can add profile,
-              appearance, and notification options later.
-            </p>
-            <button
-              className={styles.secondaryButton}
-              onClick={() => setSettingsOpen(false)}
-            >
-              Got it
-            </button>
-          </section>
-        </div>
-      )}
     </div>
   );
 }
@@ -125,6 +97,7 @@ function ActiveSidebarLinks() {
   const pathname = usePathname();
   const view = useSearchParams().get("view");
   let active: NavKey = "overview";
+  if (pathname.startsWith("/platform/settings")) return <SidebarLinks active={null} />;
   if (pathname.startsWith("/platform/projects") || view === "projects") active = "projects";
   else if (view === "deadlines") active = "deadlines";
   return <SidebarLinks active={active} />;

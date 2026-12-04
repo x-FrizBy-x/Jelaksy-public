@@ -986,3 +986,9 @@ a.navItem {
     white-space: normal;
   }
 }
+
+/* Account button while on /platform/settings: same highlight as an active nav item. */
+.userMenuTriggerActive {
+  border-color: rgba(112, 223, 255, 0.12);
+  background: linear-gradient(100deg, rgba(37, 120, 164, 0.25), rgba(37, 120, 164, 0.06));
+}
