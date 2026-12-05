@@ -68,6 +68,46 @@ export function isRoadmapPhaseComplete(
   );
 }
 
+export type RoadmapSummary = {
+  done: number;
+  total: number;
+  /** 0-100, rounded; 0 for a roadmap with no tasks. */
+  percent: number;
+  /** First phase with an unfinished task; null when everything is done. */
+  currentPhase: string | null;
+  /** First unfinished task (tasks complete in order); null when all done. */
+  nextTask: string | null;
+};
+
+// Progress at a glance for dashboard cards. Uses the stored completion state
+// as-is; tasks complete in order, so the first unfinished one is "next".
+export function summarizeRoadmap(roadmap: ProjectRoadmap): RoadmapSummary {
+  let done = 0;
+  let total = 0;
+  let currentPhase: string | null = null;
+  let nextTask: string | null = null;
+
+  for (const phase of roadmap.phases) {
+    phase.tasks.forEach((task, taskIndex) => {
+      total += 1;
+      if (isRoadmapTaskComplete(phase, taskIndex)) {
+        done += 1;
+      } else if (nextTask === null) {
+        nextTask = task;
+        currentPhase = phase.title;
+      }
+    });
+  }
+
+  return {
+    done,
+    total,
+    percent: total === 0 ? 0 : Math.round((done / total) * 100),
+    currentPhase,
+    nextTask,
+  };
+}
+
 export function normalizeRoadmapTaskProgress(
   roadmap: ProjectRoadmap
 ): ProjectRoadmap {

@@ -55,3 +55,37 @@ export async function settleChatUsage(id: number, tokens: number) {
     data: { tokens: Math.max(0, Math.round(tokens)) },
   });
 }
+
+export type ChatUsageSummary = {
+  tokensUsed: number;
+  tokenBudget: number;
+  requests: number;
+  maxRequests: number;
+  /** Minutes until the oldest call in the window drops out and frees budget; null if none. */
+  freesInMinutes: number | null;
+};
+
+// Read-only view of the same sliding window reserveChatUsage enforces, for
+// the settings page.
+export async function getChatUsage(userId: number, plan: UserPlan): Promise<ChatUsageSummary> {
+  const { chatMultiplier } = PLAN_LIMITS[plan];
+  const windowMs = CHAT_WINDOW_SECONDS * 1000;
+  const now = Date.now();
+  const usage = await prisma.chatUsage.aggregate({
+    where: { userId, createdAt: { gt: new Date(now - windowMs) } },
+    _sum: { tokens: true },
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
+  const oldest = usage._min.createdAt;
+
+  return {
+    tokensUsed: usage._sum.tokens ?? 0,
+    tokenBudget: CHAT_TOKEN_BUDGET * chatMultiplier,
+    requests: usage._count._all,
+    maxRequests: CHAT_MAX_REQUESTS * chatMultiplier,
+    freesInMinutes: oldest
+      ? Math.max(1, Math.ceil((oldest.getTime() + windowMs - now) / 60_000))
+      : null,
+  };
+}

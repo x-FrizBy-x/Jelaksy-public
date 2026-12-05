@@ -19,6 +19,7 @@ const errorMessages: Record<string, string> = {
 
 const noticeMessages: Record<string, string> = {
 	password_reset: "Your password was changed. Log in with your new password.",
+	account_deleted: "Your account and all its projects were deleted.",
 };
 
 type AuthorizationPageProps = {

@@ -161,7 +161,7 @@ export default function Home() {
 			</section>
 
 			<footer className="site-footer" id="footer">
-				<Brand /><div className="footer-links">{navItems.map(([label, href]) => <a href={href} key={href}>{label}</a>)}<a href="#footer">Privacy</a></div><span className="copyright">© 2026 Jelaksy</span>
+				<Brand /><div className="footer-links">{navItems.map(([label, href]) => <a href={href} key={href}>{label}</a>)}<Link href="/privacy">Privacy</Link></div><span className="copyright">© 2026 Jelaksy</span>
 			</footer>
 		</main>
 	);
