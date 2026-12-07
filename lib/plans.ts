@@ -7,7 +7,7 @@ export type PlanLimits = {
   chatMultiplier: number;
 };
 
-// Keep in sync with the Personal tiers on app/pricing/page.tsx.
+// Keep in sync with the Personal tiers on app/pricing/PricingPlans.tsx.
 export const PLAN_LIMITS: Record<UserPlan, PlanLimits> = {
   Basic: { maxProjects: 2, chatMultiplier: 1 },
   Pro: { maxProjects: 10, chatMultiplier: 5 },
