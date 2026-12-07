@@ -51,7 +51,6 @@ export default function ProjectChat({
       return next;
     });
   const router = useRouter();
-  const autoPromptStarted = useRef(false);
   const conversationRef = useRef<HTMLDivElement>(null);
 
   // Keep the newest message in view: on load, when a message is sent, and when the reply lands.
@@ -151,20 +150,6 @@ export default function ProjectChat({
       setUpdatingProgress(null);
     }
   }
-
-  useEffect(() => {
-    if (
-      !autoPromptStarted.current &&
-      project.description?.trim() &&
-      !initialRoadmap &&
-      initialMessages.length === 0
-    ) {
-      autoPromptStarted.current = true;
-      void sendMessage(
-        `Create a practical project roadmap based on this description: ${project.description.trim()}`
-      );
-    }
-  }, [initialMessages, initialRoadmap, project.description, sendMessage]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
