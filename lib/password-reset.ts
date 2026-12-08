@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
 import { maskEmail, sendEmail } from "@/lib/email";
 import { hashToken, newToken } from "@/lib/email-verification";
-import { applyNewPassword } from "@/lib/password";
+import { applyNewPassword, lockUserRow } from "@/lib/password";
 
 export const RESET_TTL_MS = 60 * 60 * 1000;
 export const RESET_COOLDOWN_MS = 60 * 1000;
@@ -91,6 +91,9 @@ export async function completePasswordReset(token: string, passwordHash: string)
       await tx.passwordResetToken.deleteMany({ where: { id: record.id } });
       return null;
     }
+
+    // User row before token rows, as in the OAuth takeover (see lockUserRow).
+    await lockUserRow(tx, record.userId);
 
     // The row lock makes a concurrent use of the same token see count 0.
     const { count } = await tx.passwordResetToken.deleteMany({ where: { id: record.id } });

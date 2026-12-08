@@ -33,6 +33,17 @@ export const PasswordFieldsSchema = z
 
 export const hashPassword = (password: string) => bcrypt.hash(password, BCRYPT_COST);
 
+// Locks the user's row until the transaction ends. Flows that change a user
+// together with their tokens take this lock before touching any token row, the
+// same order the OAuth takeover uses (user row, then tokens), so two of them
+// running at once wait for each other instead of deadlocking.
+// Keep it NO KEY UPDATE, not FOR UPDATE: inserting a token takes KEY SHARE on
+// the user row for the foreign key, which FOR UPDATE would block, so the
+// send-link functions (token rows, then that check) could deadlock against it.
+export async function lockUserRow(tx: Prisma.TransactionClient, userId: number) {
+  await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+}
+
 // Runs inside the transaction that used up a verify or reset token. Setting a
 // password proves inbox control, so the email counts as verified; the bumped
 // sessionVersion signs out every existing session, and all outstanding links
