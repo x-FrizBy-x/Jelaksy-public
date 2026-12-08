@@ -5,24 +5,27 @@ const mocks = vi.hoisted(() => ({
   accountCreate: vi.fn(),
   userFind: vi.fn(),
   userCreate: vi.fn(),
-  userUpdate: vi.fn(),
+  userUpdateMany: vi.fn(),
   transaction: vi.fn(),
   tokenDeleteMany: vi.fn(),
+  resetTokenDeleteMany: vi.fn(),
 }));
 
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const prisma = {
     $transaction: mocks.transaction,
     oAuthAccount: { findUnique: mocks.accountFind, create: mocks.accountCreate },
     emailVerificationToken: { deleteMany: mocks.tokenDeleteMany },
+    passwordResetToken: { deleteMany: mocks.resetTokenDeleteMany },
     user: {
       findUnique: mocks.userFind,
       create: mocks.userCreate,
-      update: mocks.userUpdate,
+      updateMany: mocks.userUpdateMany,
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 import { findOrCreateOAuthUser, isOAuthProvider } from "@/lib/oauth";
 
@@ -36,7 +39,11 @@ const profile = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.accountFind.mockResolvedValue(null);
-  mocks.transaction.mockResolvedValue([]);
+  // Interactive transactions run against the same mocked client.
+  mocks.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
+    fn((await import("@/lib/prisma")).prisma)
+  );
+  mocks.userUpdateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("isOAuthProvider", () => {
@@ -80,9 +87,7 @@ describe("findOrCreateOAuthUser", () => {
 
     expect(await findOrCreateOAuthUser("google", profile)).toBe(4);
 
-    const { data } = mocks.userUpdate.mock.calls[0][0];
-
-    expect(data).not.toHaveProperty("passwordHash");
+    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
     expect(mocks.accountCreate).toHaveBeenCalledWith({
       data: { userId: 4, provider: "google", providerAccountId: "g-1" },
     });
@@ -93,13 +98,16 @@ describe("findOrCreateOAuthUser", () => {
 
     expect(await findOrCreateOAuthUser("google", profile)).toBe(5);
 
-    const { data } = mocks.userUpdate.mock.calls[0][0];
+    const { where, data } = mocks.userUpdateMany.mock.calls[0][0];
 
+    // Only while the account is still unverified.
+    expect(where).toEqual({ id: 5, emailVerified: null });
     expect(data.passwordHash).toBeNull();
     expect(data.emailVerified).toBeInstanceOf(Date);
-    // Whoever registered first loses their sessions and verify links.
+    // Whoever registered first loses their sessions, verify and reset links.
     expect(data.sessionVersion).toEqual({ increment: 1 });
     expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
+    expect(mocks.resetTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
   });
 
   it("leaves a verified account's sessions and links alone", async () => {
@@ -107,7 +115,21 @@ describe("findOrCreateOAuthUser", () => {
 
     await findOrCreateOAuthUser("google", profile);
 
-    expect(mocks.userUpdate.mock.calls[0][0].data).not.toHaveProperty("sessionVersion");
+    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
     expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("only links the provider if the account was verified after the lookup", async () => {
+    mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
+    mocks.userUpdateMany.mockResolvedValue({ count: 0 });
+
+    expect(await findOrCreateOAuthUser("google", profile)).toBe(5);
+
+    expect(mocks.accountCreate).toHaveBeenCalledWith({
+      data: { userId: 5, provider: "google", providerAccountId: "g-1" },
+    });
+    expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
   });
 });
