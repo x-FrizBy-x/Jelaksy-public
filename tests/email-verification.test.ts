@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
   emailVerificationToken: {
     findUnique: vi.fn(),
     findFirst: vi.fn(),
@@ -167,5 +168,37 @@ describe("completeVerification", () => {
     });
     expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
     expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+  });
+  it("locks the user row before using up the token", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(record());
+    db.user.update.mockResolvedValue({ sessionVersion: 3 });
+
+    await completeVerification("good", "hash", "Ann");
+
+    const [sql, userId] = db.$queryRaw.mock.calls[0];
+    expect(sql.join("?")).toContain("FOR NO KEY UPDATE");
+    expect(userId).toBe(7);
+    // Same order as the OAuth takeover (user row, then tokens), so they can't deadlock.
+    expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      db.emailVerificationToken.deleteMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("does not lock the user when the account is already verified", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(
+      record({ user: { emailVerified: new Date() } })
+    );
+
+    await completeVerification("good", "hash", "Ann");
+
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("does not lock the user for an expired token", async () => {
+    db.emailVerificationToken.findUnique.mockResolvedValue(record({ expiresAt: new Date(Date.now() - 1) }));
+
+    await completeVerification("good", "hash", "Ann");
+
+    expect(db.$queryRaw).not.toHaveBeenCalled();
   });
 });

@@ -110,6 +110,16 @@ describe("findOrCreateOAuthUser", () => {
     expect(mocks.resetTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
   });
 
+  it("updates the user before deleting tokens, the lock order verify and reset use", async () => {
+    mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
+
+    await findOrCreateOAuthUser("google", profile);
+
+    const updatedAt = mocks.userUpdateMany.mock.invocationCallOrder[0];
+    expect(updatedAt).toBeLessThan(mocks.tokenDeleteMany.mock.invocationCallOrder[0]);
+    expect(updatedAt).toBeLessThan(mocks.resetTokenDeleteMany.mock.invocationCallOrder[0]);
+  });
+
   it("leaves a verified account's sessions and links alone", async () => {
     mocks.userFind.mockResolvedValue({ id: 4, emailVerified: new Date() });
 
