@@ -145,24 +145,25 @@ export async function findOrCreateOAuthUser(provider: OAuthProvider, profile: OA
   });
 
   if (existing) {
-    await prisma.$transaction([
-      prisma.oAuthAccount.create({ data: { userId: existing.id, ...link } }),
-      prisma.user.update({
-        where: { id: existing.id },
-        data: {
-          emailVerified: existing.emailVerified ?? new Date(),
-          // An unverified account may have been registered by someone else
-          // using this address: drop its password, end its sessions and void
-          // its verify links on takeover.
-          ...(existing.emailVerified
-            ? {}
-            : { passwordHash: null, sessionVersion: { increment: 1 } }),
-        },
-      }),
-      ...(existing.emailVerified
-        ? []
-        : [prisma.emailVerificationToken.deleteMany({ where: { userId: existing.id } })]),
-    ]);
+    await prisma.$transaction(async (tx) => {
+      await tx.oAuthAccount.create({ data: { userId: existing.id, ...link } });
+
+      if (existing.emailVerified) return;
+
+      // An unverified account may have been registered by someone else using
+      // this address: drop its password, end its sessions and void its verify
+      // and reset links on takeover. The emailVerified filter makes this a
+      // no-op if the owner verified it since the lookup above; then the
+      // provider account is only linked.
+      const takeover = await tx.user.updateMany({
+        where: { id: existing.id, emailVerified: null },
+        data: { emailVerified: new Date(), passwordHash: null, sessionVersion: { increment: 1 } },
+      });
+      if (takeover.count === 0) return;
+
+      await tx.emailVerificationToken.deleteMany({ where: { userId: existing.id } });
+      await tx.passwordResetToken.deleteMany({ where: { userId: existing.id } });
+    });
 
     return existing.id;
   }
