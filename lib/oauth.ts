@@ -2,6 +2,7 @@ import { GitHub, Google, decodeIdToken, type OAuth2Tokens } from "arctic";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@/app/generated/prisma/client";
 import { getEnv } from "@/lib/env";
+import { sendEmail } from "@/lib/email";
 
 export const OAUTH_PROVIDERS = ["google", "github"] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
@@ -120,7 +121,19 @@ async function githubProfile(tokens: OAuth2Tokens): Promise<OAuthProfile> {
   };
 }
 
-// Resolves the profile to a local user id: an existing link, else an account
+export const OAUTH_PROVIDER_LABELS: Record<OAuthProvider, string> = {
+  google: "Google",
+  github: "GitHub",
+};
+
+export type OAuthSignIn = {
+  userId: number;
+  // Set when the provider was just linked to an account its owner had already
+  // verified: that owner should hear about it (sendProviderLinkedNotice).
+  notifyEmail: string | null;
+};
+
+// Resolves the profile to a local user: an existing link, else an account
 // with the same (provider-verified) email, else a new account. Null when the
 // provider gives no verified email to match on.
 //
@@ -141,7 +154,10 @@ export async function findOrCreateOAuthUser(provider: OAuthProvider, profile: OA
   }
 }
 
-async function resolveOAuthUser(provider: OAuthProvider, profile: OAuthProfile) {
+async function resolveOAuthUser(
+  provider: OAuthProvider,
+  profile: OAuthProfile
+): Promise<OAuthSignIn | null> {
   const linked = await prisma.oAuthAccount.findUnique({
     where: {
       provider_providerAccountId: { provider, providerAccountId: profile.providerAccountId },
@@ -150,7 +166,7 @@ async function resolveOAuthUser(provider: OAuthProvider, profile: OAuthProfile) 
   });
 
   if (linked) {
-    return linked.userId;
+    return { userId: linked.userId, notifyEmail: null };
   }
 
   if (!profile.email || !profile.emailVerified) {
@@ -164,10 +180,12 @@ async function resolveOAuthUser(provider: OAuthProvider, profile: OAuthProfile) 
   });
 
   if (existing) {
-    await prisma.$transaction(async (tx) => {
+    // True when this sign-in took over an unverified account rather than
+    // being added to one its owner had verified.
+    const tookOver = await prisma.$transaction(async (tx) => {
       await tx.oAuthAccount.create({ data: { userId: existing.id, ...link } });
 
-      if (existing.emailVerified) return;
+      if (existing.emailVerified) return false;
 
       // An unverified account may have been registered by someone else using
       // this address: drop its password, end its sessions and void its verify
@@ -178,13 +196,14 @@ async function resolveOAuthUser(provider: OAuthProvider, profile: OAuthProfile) 
         where: { id: existing.id, emailVerified: null },
         data: { emailVerified: new Date(), passwordHash: null, sessionVersion: { increment: 1 } },
       });
-      if (takeover.count === 0) return;
+      if (takeover.count === 0) return false;
 
       await tx.emailVerificationToken.deleteMany({ where: { userId: existing.id } });
       await tx.passwordResetToken.deleteMany({ where: { userId: existing.id } });
+      return true;
     });
 
-    return existing.id;
+    return { userId: existing.id, notifyEmail: tookOver ? null : profile.email };
   }
 
   const created = await prisma.user.create({
@@ -197,5 +216,21 @@ async function resolveOAuthUser(provider: OAuthProvider, profile: OAuthProfile) 
     select: { id: true },
   });
 
-  return created.id;
+  return { userId: created.id, notifyEmail: null };
+}
+
+// A provider-verified email is linked to an existing account without asking
+// (GitHub's verified emails can be stale, e.g. on a recycled domain), so the
+// owner hears about it and can remove the sign-in method in Settings.
+export async function sendProviderLinkedNotice(provider: OAuthProvider, email: string) {
+  const label = OAUTH_PROVIDER_LABELS[provider];
+  const settings = `${getEnv().APP_URL}/platform/settings`;
+  const forgot = `${getEnv().APP_URL}/authorization/forgot-password`;
+
+  await sendEmail({
+    to: email,
+    subject: `${label} sign-in was added to your Jelaksy account`,
+    text: `Hi,\n\nSomeone signed in to your Jelaksy account with ${label} for the first time, so ${label} is now a sign-in method for it.\n\nIf this was you, there's nothing to do.\n\nIf it wasn't you, remove ${label} under "Sign-in & security" in Settings:\n${settings}\n\nThen reset your password, which also signs out every session:\n${forgot}`,
+    html: `<p>Hi,</p><p>Someone signed in to your Jelaksy account with ${label} for the first time, so ${label} is now a sign-in method for it.</p><p>If this was you, there's nothing to do.</p><p>If it wasn't you, remove ${label} under "Sign-in &amp; security" in <a href="${settings}">Settings</a>, then <a href="${forgot}">reset your password</a>, which also signs out every session.</p>`,
+  });
 }

@@ -8,8 +8,11 @@ const mocks = vi.hoisted(() => ({
   fetchOAuthProfile: vi.fn(),
   findOrCreateOAuthUser: vi.fn(),
   setSessionCookie: vi.fn(),
+  sendProviderLinkedNotice: vi.fn(),
+  after: vi.fn(),
 }));
 
+vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`REDIRECT:${url}`);
@@ -32,6 +35,7 @@ vi.mock("@/lib/oauth", () => ({
   createAuthorizationUrl: mocks.createAuthorizationUrl,
   fetchOAuthProfile: mocks.fetchOAuthProfile,
   findOrCreateOAuthUser: mocks.findOrCreateOAuthUser,
+  sendProviderLinkedNotice: mocks.sendProviderLinkedNotice,
 }));
 
 import { GET as start } from "@/app/api/auth/oauth/[provider]/route";
@@ -150,12 +154,31 @@ describe("OAuth callback route", () => {
   it("signs the user in on success", async () => {
     storedCookies("state-1", "verifier-1");
     mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "1" });
-    mocks.findOrCreateOAuthUser.mockResolvedValue(9);
+    mocks.findOrCreateOAuthUser.mockResolvedValue({ userId: 9, notifyEmail: null });
 
     await expect(callback(callbackRequest("code=c&state=state-1"), ctx("google"))).rejects.toThrow(
       "REDIRECT:/platform"
     );
     expect(mocks.fetchOAuthProfile).toHaveBeenCalledWith("google", "c", "verifier-1");
     expect(mocks.setSessionCookie).toHaveBeenCalledWith(9);
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it("emails the owner after the response when the provider was added to their account", async () => {
+    storedCookies("state-1", "verifier-1");
+    mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "1" });
+    mocks.findOrCreateOAuthUser.mockResolvedValue({ userId: 4, notifyEmail: "ann@example.com" });
+    mocks.sendProviderLinkedNotice.mockRejectedValue(new Error("smtp down"));
+
+    await expect(callback(callbackRequest("code=c&state=state-1"), ctx("github"))).rejects.toThrow(
+      "REDIRECT:/platform"
+    );
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith(4);
+    expect(mocks.sendProviderLinkedNotice).not.toHaveBeenCalled();
+
+    // A failed send is logged, not thrown.
+    await mocks.after.mock.calls[0][0]();
+    expect(mocks.sendProviderLinkedNotice).toHaveBeenCalledWith("github", "ann@example.com");
+    expect(console.error).toHaveBeenCalled();
   });
 });
