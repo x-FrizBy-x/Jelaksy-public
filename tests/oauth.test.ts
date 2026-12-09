@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -14,22 +15,39 @@ const mocks = vi.hoisted(() => ({
   userCreate: vi.fn(),
   userUpdateMany: vi.fn(),
   transaction: vi.fn(),
+  queryRaw: vi.fn(),
   tokenDeleteMany: vi.fn(),
   resetTokenDeleteMany: vi.fn(),
+  requestFindFirst: vi.fn(),
+  requestCount: vi.fn(),
+  requestFindUnique: vi.fn(),
+  requestDeleteMany: vi.fn(),
+  requestCreate: vi.fn(),
   sendEmail: vi.fn(),
 }));
 
 vi.mock("@/app/generated/prisma/client", () => ({
   Prisma: { PrismaClientKnownRequestError: mocks.KnownRequestError },
 }));
-vi.mock("@/lib/email", () => ({ sendEmail: mocks.sendEmail }));
+vi.mock("@/lib/email", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/email")>()),
+  sendEmail: mocks.sendEmail,
+}));
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
 vi.mock("@/lib/prisma", () => {
   const prisma = {
     $transaction: mocks.transaction,
+    $queryRaw: mocks.queryRaw,
     oAuthAccount: { findUnique: mocks.accountFind, create: mocks.accountCreate },
     emailVerificationToken: { deleteMany: mocks.tokenDeleteMany },
     passwordResetToken: { deleteMany: mocks.resetTokenDeleteMany },
+    oAuthLinkRequest: {
+      findFirst: mocks.requestFindFirst,
+      count: mocks.requestCount,
+      findUnique: mocks.requestFindUnique,
+      deleteMany: mocks.requestDeleteMany,
+      create: mocks.requestCreate,
+    },
     user: {
       findUnique: mocks.userFind,
       create: mocks.userCreate,
@@ -39,13 +57,24 @@ vi.mock("@/lib/prisma", () => {
   return { prisma };
 });
 
-import { findOrCreateOAuthUser, isOAuthProvider, sendProviderLinkedNotice } from "@/lib/oauth";
+import {
+  LINK_REQUEST_TTL_MS,
+  MAX_PENDING_LINK_REQUESTS,
+  confirmOAuthLink,
+  findOAuthLinkTarget,
+  findOrCreateOAuthUser,
+  isOAuthProvider,
+  requestOAuthLink,
+} from "@/lib/oauth";
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 const profile = {
   providerAccountId: "g-1",
   email: "ann@example.com",
   emailVerified: true,
   name: "Ann",
+  handle: null,
 };
 
 beforeEach(() => {
@@ -56,6 +85,10 @@ beforeEach(() => {
     fn((await import("@/lib/prisma")).prisma)
   );
   mocks.userUpdateMany.mockResolvedValue({ count: 1 });
+  // The locked user row exists.
+  mocks.queryRaw.mockResolvedValue([{ "?column?": 1 }]);
+  mocks.requestDeleteMany.mockResolvedValue({ count: 1 });
+  mocks.requestCount.mockResolvedValue(0);
 });
 
 describe("isOAuthProvider", () => {
@@ -67,17 +100,17 @@ describe("isOAuthProvider", () => {
 });
 
 describe("findOrCreateOAuthUser", () => {
-  it("returns the user of an existing link without touching accounts", async () => {
+  it("signs in through an existing link without touching accounts", async () => {
     mocks.accountFind.mockResolvedValue({ userId: 3 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 3, notifyEmail: null });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 3 });
     expect(mocks.userFind).not.toHaveBeenCalled();
   });
 
   it("refuses a new login when the provider email is not verified", async () => {
     const result = await findOrCreateOAuthUser("github", { ...profile, emailVerified: false });
 
-    expect(result).toBeNull();
+    expect(result).toEqual({ kind: "email_unverified" });
     expect(mocks.userCreate).not.toHaveBeenCalled();
   });
 
@@ -85,7 +118,7 @@ describe("findOrCreateOAuthUser", () => {
     mocks.userFind.mockResolvedValue(null);
     mocks.userCreate.mockResolvedValue({ id: 9 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 9, notifyEmail: null });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 9 });
 
     const { data } = mocks.userCreate.mock.calls[0][0];
 
@@ -94,21 +127,25 @@ describe("findOrCreateOAuthUser", () => {
     expect(data.oauthAccounts.create).toEqual({ provider: "google", providerAccountId: "g-1" });
   });
 
-  it("links to a verified existing account and keeps its password", async () => {
+  it("asks a verified account's owner to confirm instead of linking", async () => {
     mocks.userFind.mockResolvedValue({ id: 4, emailVerified: new Date() });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 4, notifyEmail: "ann@example.com" });
-
-    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
-    expect(mocks.accountCreate).toHaveBeenCalledWith({
-      data: { userId: 4, provider: "google", providerAccountId: "g-1" },
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "confirm_link",
+      userId: 4,
+      email: "ann@example.com",
     });
+
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
+    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
   });
 
-  it("drops the password when taking over an unverified password account", async () => {
+  it("takes over an unverified password account, dropping its password and links", async () => {
     mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 5, notifyEmail: null });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 5 });
 
     const { where, data } = mocks.userUpdateMany.mock.calls[0][0];
 
@@ -118,39 +155,35 @@ describe("findOrCreateOAuthUser", () => {
     expect(data.emailVerified).toBeInstanceOf(Date);
     // Whoever registered first loses their sessions, verify and reset links.
     expect(data.sessionVersion).toEqual({ increment: 1 });
+    expect(mocks.accountCreate).toHaveBeenCalledWith({
+      data: { userId: 5, provider: "google", providerAccountId: "g-1" },
+    });
     expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
     expect(mocks.resetTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
   });
 
-  it("updates the user before deleting tokens, the lock order verify and reset use", async () => {
+  it("updates the user before touching links and tokens, the lock order verify and reset use", async () => {
     mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
 
     await findOrCreateOAuthUser("google", profile);
 
     const updatedAt = mocks.userUpdateMany.mock.invocationCallOrder[0];
+    expect(updatedAt).toBeLessThan(mocks.accountCreate.mock.invocationCallOrder[0]);
     expect(updatedAt).toBeLessThan(mocks.tokenDeleteMany.mock.invocationCallOrder[0]);
     expect(updatedAt).toBeLessThan(mocks.resetTokenDeleteMany.mock.invocationCallOrder[0]);
   });
 
-  it("leaves a verified account's sessions and links alone", async () => {
-    mocks.userFind.mockResolvedValue({ id: 4, emailVerified: new Date() });
-
-    await findOrCreateOAuthUser("google", profile);
-
-    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
-    expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
-    expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
-  });
-
-  it("only links the provider if the account was verified after the lookup", async () => {
+  it("asks for confirmation if the account was verified after the lookup", async () => {
     mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
     mocks.userUpdateMany.mockResolvedValue({ count: 0 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 5, notifyEmail: "ann@example.com" });
-
-    expect(mocks.accountCreate).toHaveBeenCalledWith({
-      data: { userId: 5, provider: "google", providerAccountId: "g-1" },
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "confirm_link",
+      userId: 5,
+      email: "ann@example.com",
     });
+
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
     expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
     expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
   });
@@ -161,21 +194,17 @@ describe("findOrCreateOAuthUser", () => {
     mocks.userFind.mockResolvedValue(null);
     mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 7, notifyEmail: null });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 7 });
     expect(mocks.userCreate).toHaveBeenCalledTimes(1);
   });
 
-  it("links to an account a parallel registration just created", async () => {
+  it("takes over an account a parallel registration just created", async () => {
     mocks.userFind
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ id: 8, emailVerified: null });
     mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 8, notifyEmail: null });
-    // The retry takes the normal takeover path for an unverified account.
-    expect(mocks.accountCreate).toHaveBeenCalledWith({
-      data: { userId: 8, provider: "google", providerAccountId: "g-1" },
-    });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 8 });
     expect(mocks.userUpdateMany.mock.calls[0][0].where).toEqual({ id: 8, emailVerified: null });
   });
 
@@ -196,15 +225,210 @@ describe("findOrCreateOAuthUser", () => {
   });
 });
 
-describe("sendProviderLinkedNotice", () => {
-  it("tells the owner which provider was added and how to remove it", async () => {
-    await sendProviderLinkedNotice("github", "ann@example.com");
+describe("requestOAuthLink", () => {
+  const owner = { userId: 4, email: "ann@example.com" };
+  const account = { providerAccountId: "gh-1", handle: "ann-codes" };
+  const thisAccount = { userId: 4, provider: "github", providerAccountId: "gh-1" };
 
+  it("stores only hashes, names the account and emails the link", async () => {
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    const { data } = mocks.requestCreate.mock.calls[0][0];
     const { to, subject, text, html } = mocks.sendEmail.mock.calls[0][0];
+    const token = /token=([0-9a-f]+)/.exec(text)?.[1];
+
     expect(to).toBe("ann@example.com");
-    expect(subject).toContain("GitHub sign-in was added");
-    expect(text).toContain("http://app.test/platform/settings");
-    expect(text).toContain("http://app.test/authorization/forgot-password");
-    expect(html).toContain('href="http://app.test/platform/settings"');
+    expect(subject).toContain("GitHub");
+    expect(text).toContain('GitHub account "ann-codes"');
+    expect(text).toContain("same browser");
+    expect(html).toContain("ann-codes");
+    expect(text).toContain("http://app.test/authorization/link-provider?token=");
+    expect(token).toHaveLength(64);
+    expect(data).toMatchObject({ ...thisAccount, providerHandle: "ann-codes", browserHash: "browser-hash" });
+    expect(data.tokenHash).toBe(sha256(token!));
+    expect(data.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(LINK_REQUEST_TTL_MS);
+  });
+
+  it("escapes the provider handle in the HTML email", async () => {
+    await requestOAuthLink("github", { ...account, handle: "<b>x</b>" }, owner, "browser-hash");
+
+    expect(mocks.sendEmail.mock.calls[0][0].html).not.toContain("<b>x</b>");
+  });
+
+  it("voids and rate-limits only this provider account's older requests", async () => {
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    expect(mocks.requestDeleteMany).toHaveBeenCalledWith({
+      where: { OR: [thisAccount, { userId: 4, expiresAt: { lte: expect.any(Date) } }] },
+    });
+    expect(mocks.requestFindFirst.mock.calls[0][0].where).toMatchObject(thisAccount);
+  });
+
+  it("locks the user row (NO KEY UPDATE) before the checks", async () => {
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    const [sql, userId] = mocks.queryRaw.mock.calls[0];
+    expect(sql.join("?")).toContain("FOR NO KEY UPDATE");
+    expect(userId).toBe(4);
+    expect(mocks.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.requestFindFirst.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("sends nothing inside the cooldown", async () => {
+    mocks.requestFindFirst.mockResolvedValue({ id: 1 });
+
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    expect(mocks.requestCreate).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing once other accounts have the maximum pending", async () => {
+    mocks.requestCount.mockResolvedValue(MAX_PENDING_LINK_REQUESTS);
+
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    expect(mocks.requestCount.mock.calls[0][0].where.NOT).toEqual({
+      provider: "github",
+      providerAccountId: "gh-1",
+    });
+    expect(mocks.requestCreate).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the account was deleted meanwhile", async () => {
+    mocks.queryRaw.mockResolvedValue([]);
+
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    expect(mocks.requestCreate).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("findOAuthLinkTarget", () => {
+  const live = (overrides: Record<string, unknown> = {}) => ({
+    provider: "github",
+    providerHandle: "ann-codes",
+    browserHash: sha256("nonce"),
+    expiresAt: new Date(Date.now() + 60_000),
+    user: { email: "ann@example.com" },
+    ...overrides,
+  });
+
+  it("returns the provider, handle and masked email in the right browser without using it up", async () => {
+    mocks.requestFindUnique.mockResolvedValue(live());
+
+    const target = await findOAuthLinkTarget("tok", "nonce");
+
+    expect(target).toMatchObject({ status: "ok", label: "GitHub", handle: "ann-codes" });
+    expect(target?.status === "ok" && target.maskedEmail).not.toContain("ann@");
+    expect(mocks.requestFindUnique.mock.calls[0][0].where).toEqual({ tokenHash: sha256("tok") });
+    expect(mocks.requestDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("reports another browser, or one with no cookie, without details", async () => {
+    mocks.requestFindUnique.mockResolvedValue(live());
+
+    expect(await findOAuthLinkTarget("tok", "other")).toEqual({ status: "wrong_browser", label: "GitHub" });
+    expect(await findOAuthLinkTarget("tok", undefined)).toEqual({ status: "wrong_browser", label: "GitHub" });
+  });
+
+  it("returns null for an unknown or expired link", async () => {
+    mocks.requestFindUnique.mockResolvedValue(null);
+    expect(await findOAuthLinkTarget("tok", "nonce")).toBeNull();
+
+    mocks.requestFindUnique.mockResolvedValue(live({ expiresAt: new Date(Date.now() - 1) }));
+    expect(await findOAuthLinkTarget("tok", "nonce")).toBeNull();
+  });
+});
+
+describe("confirmOAuthLink", () => {
+  const record = (overrides: Record<string, unknown> = {}) => ({
+    id: 11,
+    userId: 4,
+    provider: "github",
+    providerAccountId: "gh-1",
+    browserHash: sha256("nonce"),
+    expiresAt: new Date(Date.now() + 60_000),
+    ...overrides,
+  });
+
+  it("uses the token up and links the provider account", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record());
+
+    expect(await confirmOAuthLink("tok", "nonce")).toEqual({ status: "linked", provider: "github" });
+
+    expect(mocks.requestDeleteMany).toHaveBeenCalledWith({ where: { id: 11 } });
+    expect(mocks.accountCreate).toHaveBeenCalledWith({
+      data: { userId: 4, provider: "github", providerAccountId: "gh-1" },
+    });
+  });
+
+  it("refuses another browser without using the token up", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record());
+
+    expect(await confirmOAuthLink("tok", "other")).toEqual({ status: "wrong_browser" });
+    expect(await confirmOAuthLink("tok", undefined)).toEqual({ status: "wrong_browser" });
+    expect(mocks.requestDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.queryRaw).not.toHaveBeenCalled();
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
+  });
+
+  it("locks the user row before using up the token", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record());
+
+    await confirmOAuthLink("tok", "nonce");
+
+    const [sql, userId] = mocks.queryRaw.mock.calls[0];
+    expect(sql.join("?")).toContain("FOR NO KEY UPDATE");
+    expect(userId).toBe(4);
+    expect(mocks.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.requestDeleteMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("rejects an unknown token", async () => {
+    mocks.requestFindUnique.mockResolvedValue(null);
+
+    expect(await confirmOAuthLink("tok", "nonce")).toEqual({ status: "invalid" });
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
+  });
+
+  it("rejects and removes an expired token without locking", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record({ expiresAt: new Date(Date.now() - 1) }));
+
+    expect(await confirmOAuthLink("tok", "nonce")).toEqual({ status: "invalid" });
+    expect(mocks.requestDeleteMany).toHaveBeenCalledWith({ where: { id: 11 } });
+    expect(mocks.queryRaw).not.toHaveBeenCalled();
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
+  });
+
+  it("loses to a concurrent use of the same token", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record());
+    mocks.requestDeleteMany.mockResolvedValue({ count: 0 });
+
+    expect(await confirmOAuthLink("tok", "nonce")).toEqual({ status: "invalid" });
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
+  });
+
+  it("does nothing more if the provider account is already linked to this user", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record());
+    mocks.accountFind.mockResolvedValue({ userId: 4 });
+
+    expect(await confirmOAuthLink("tok", "nonce")).toEqual({ status: "linked", provider: "github" });
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
+  });
+
+  it("never moves a provider account that another user has linked", async () => {
+    mocks.requestFindUnique.mockResolvedValue(record());
+    mocks.accountFind.mockResolvedValue({ userId: 99 });
+
+    expect(await confirmOAuthLink("tok", "nonce")).toEqual({
+      status: "linked_elsewhere",
+      provider: "github",
+    });
+    expect(mocks.accountCreate).not.toHaveBeenCalled();
   });
 });

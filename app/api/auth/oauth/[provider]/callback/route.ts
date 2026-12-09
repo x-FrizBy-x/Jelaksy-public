@@ -2,12 +2,15 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { setSessionCookie } from "@/lib/session";
+import { hashToken, newToken } from "@/lib/email-verification";
 import {
   fetchOAuthProfile,
   findOrCreateOAuthUser,
   isOAuthProvider,
-  sendProviderLinkedNotice,
-  type OAuthSignIn,
+  LINK_BROWSER_COOKIE,
+  LINK_REQUEST_TTL_MS,
+  requestOAuthLink,
+  type OAuthResolution,
 } from "@/lib/oauth";
 
 export async function GET(
@@ -34,7 +37,8 @@ export async function GET(
     redirect("/authorization?error=oauth_failed");
   }
 
-  let signIn: OAuthSignIn | null = null;
+  let resolution: OAuthResolution | null = null;
+  let account = { providerAccountId: "", handle: null as string | null };
   let failed = false;
   let unavailable = false;
 
@@ -42,7 +46,8 @@ export async function GET(
     const profile = await fetchOAuthProfile(provider, code, codeVerifier);
 
     if (profile) {
-      signIn = await findOrCreateOAuthUser(provider, profile);
+      account = { providerAccountId: profile.providerAccountId, handle: profile.handle };
+      resolution = await findOrCreateOAuthUser(provider, profile);
     } else {
       unavailable = true;
     }
@@ -60,20 +65,31 @@ export async function GET(
     redirect("/authorization?error=oauth_unavailable");
   }
 
-  if (signIn === null) {
+  if (!resolution || resolution.kind === "email_unverified") {
     redirect("/authorization?error=oauth_email_unverified");
   }
 
-  const { notifyEmail } = signIn;
-  if (notifyEmail) {
+  if (resolution.kind === "confirm_link") {
+    // The account's owner confirms from their inbox, in this browser, before
+    // anything is linked. One cookie serves every pending request it started.
+    const nonce = cookieStore.get(LINK_BROWSER_COOKIE)?.value ?? newToken();
+    cookieStore.set(LINK_BROWSER_COOKIE, nonce, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: LINK_REQUEST_TTL_MS / 1000,
+    });
+    const owner = { userId: resolution.userId, email: resolution.email };
     after(() =>
-      sendProviderLinkedNotice(provider, notifyEmail).catch((error) => {
-        console.error(`Failed to send the ${provider} link notice`, error);
+      requestOAuthLink(provider, account, owner, hashToken(nonce)).catch((error) => {
+        console.error(`Failed to send the ${provider} link confirmation`, error);
       })
     );
+    redirect("/authorization?notice=oauth_link_sent");
   }
 
-  await setSessionCookie(signIn.userId);
+  await setSessionCookie(resolution.userId);
 
   redirect("/platform");
 }

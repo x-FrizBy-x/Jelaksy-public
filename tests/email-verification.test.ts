@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
   },
   passwordResetToken: { deleteMany: vi.fn() },
   user: { update: vi.fn(), updateMany: vi.fn() },
+  oAuthLinkRequest: { deleteMany: vi.fn() },
 }));
 const sendEmail = vi.hoisted(() => vi.fn());
 
@@ -191,6 +192,7 @@ describe("completeVerification", () => {
     });
     expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
     expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+    expect(db.oAuthLinkRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
   });
   it("locks the user row before using up the token", async () => {
     db.emailVerificationToken.findUnique.mockResolvedValue(record());

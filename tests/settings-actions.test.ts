@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   aggregate: vi.fn(),
   userFindUnique: vi.fn(),
   oauthDeleteMany: vi.fn(),
+  linkRequestDeleteMany: vi.fn(),
   queryRaw: vi.fn(),
 }));
 
@@ -31,6 +32,7 @@ vi.mock("@/lib/prisma", () => {
   const prisma = {
     user: { update: mocks.userUpdate, delete: mocks.userDelete, findUnique: mocks.userFindUnique },
     oAuthAccount: { deleteMany: mocks.oauthDeleteMany },
+    oAuthLinkRequest: { deleteMany: mocks.linkRequestDeleteMany },
     chatUsage: { aggregate: mocks.aggregate },
     $queryRaw: mocks.queryRaw,
     // Interactive transactions run against the same mocked client.
@@ -115,6 +117,7 @@ describe("unlinkProvider", () => {
   beforeEach(() => {
     mocks.getCurrentUser.mockResolvedValue(user);
     mocks.userUpdate.mockResolvedValue({ sessionVersion: 4 });
+    mocks.queryRaw.mockResolvedValue([{ "?column?": 1 }]);
   });
 
   it("removes the provider, signs out other sessions and keeps this browser signed in", async () => {
@@ -124,6 +127,8 @@ describe("unlinkProvider", () => {
 
     expect(result).toEqual({ message: "Google removed. Every other device was signed out." });
     expect(mocks.oauthDeleteMany).toHaveBeenCalledWith({ where: { userId: 7, provider: "google" } });
+    // A pending confirmation can't bring it back.
+    expect(mocks.linkRequestDeleteMany).toHaveBeenCalledWith({ where: { userId: 7, provider: "google" } });
     expect(mocks.userUpdate).toHaveBeenCalledWith({
       where: { id: 7 },
       data: { sessionVersion: { increment: 1 } },
