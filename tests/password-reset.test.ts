@@ -39,6 +39,8 @@ beforeEach(() => {
     typeof arg === "function" ? arg(db) : Promise.resolve([])
   );
   db.passwordResetToken.deleteMany.mockResolvedValue({ count: 1 });
+  // The locked user row exists.
+  db.$queryRaw.mockResolvedValue([{ "?column?": 1 }]);
 });
 
 describe("sendPasswordResetEmail", () => {
@@ -55,6 +57,27 @@ describe("sendPasswordResetEmail", () => {
     expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
     expect(data.expiresAt.getTime() - Date.now()).toBeGreaterThan(RESET_TTL_MS - 5000);
     expect(data.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(RESET_TTL_MS);
+  });
+
+  it("takes KEY SHARE on the user row before replacing tokens, the order account deletion uses", async () => {
+    await sendPasswordResetEmail(user);
+
+    const [sql, userId] = db.$queryRaw.mock.calls[0];
+    expect(sql.join("?")).toContain("FOR KEY SHARE");
+    expect(userId).toBe(7);
+    expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      db.passwordResetToken.deleteMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("writes and sends nothing when the account was deleted meanwhile", async () => {
+    db.$queryRaw.mockResolvedValue([]);
+
+    await sendPasswordResetEmail(user);
+
+    expect(db.passwordResetToken.deleteMany).not.toHaveBeenCalled();
+    expect(db.passwordResetToken.create).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
 

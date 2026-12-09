@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
 import { maskEmail, sendEmail } from "@/lib/email";
-import { applyNewPassword, lockUserRow } from "@/lib/password";
+import { applyNewPassword, lockUserRow, lockUserRowShared } from "@/lib/password";
 
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -20,16 +20,23 @@ export async function sendVerificationEmail(user: {
 }) {
   const token = newToken();
 
-  await prisma.$transaction([
-    prisma.emailVerificationToken.deleteMany({ where: { userId: user.id } }),
-    prisma.emailVerificationToken.create({
+  const stored = await prisma.$transaction(async (tx) => {
+    // User row before token rows (see lockUserRowShared).
+    if (!(await lockUserRowShared(tx, user.id))) return false;
+
+    await tx.emailVerificationToken.deleteMany({ where: { userId: user.id } });
+    await tx.emailVerificationToken.create({
       data: {
         userId: user.id,
         tokenHash: hashToken(token),
         expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+
+  // The account was deleted in the meantime.
+  if (!stored) return;
 
   const link = `${getEnv().APP_URL}/authorization/verify?token=${token}`;
 

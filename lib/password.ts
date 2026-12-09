@@ -44,6 +44,16 @@ export async function lockUserRow(tx: Prisma.TransactionClient, userId: number) 
   await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 }
 
+// For the send-link functions, which replace a user's token rows: take the
+// KEY SHARE the token insert's foreign key would take anyway, but before the
+// token rows, so the order matches account deletion (User FOR UPDATE, then the
+// cascade) and the two can't deadlock. It doesn't conflict with lockUserRow.
+// False when the user no longer exists.
+export async function lockUserRowShared(tx: Prisma.TransactionClient, userId: number) {
+  const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
+  return rows.length > 0;
+}
+
 // Runs inside the transaction that used up a verify or reset token. Setting a
 // password proves inbox control, so the email counts as verified; the bumped
 // sessionVersion signs out every existing session, and all outstanding links
