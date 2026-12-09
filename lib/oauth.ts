@@ -1,5 +1,6 @@
 import { GitHub, Google, decodeIdToken, type OAuth2Tokens } from "arctic";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@/app/generated/prisma/client";
 import { getEnv } from "@/lib/env";
 
 export const OAUTH_PROVIDERS = ["google", "github"] as const;
@@ -122,7 +123,25 @@ async function githubProfile(tokens: OAuth2Tokens): Promise<OAuthProfile> {
 // Resolves the profile to a local user id: an existing link, else an account
 // with the same (provider-verified) email, else a new account. Null when the
 // provider gives no verified email to match on.
+//
+// A double-submitted callback, or a registration of the same email racing this
+// one, can make a create hit a unique index (P2002) after the lookups missed.
+// The other request has then created the row, so one more pass finds it and
+// takes the normal link or takeover path. This assumes the only unique
+// indexes these writes can hit are User.email and OAuthAccount(provider,
+// providerAccountId); revisit the retry if another is added.
 export async function findOrCreateOAuthUser(provider: OAuthProvider, profile: OAuthProfile) {
+  try {
+    return await resolveOAuthUser(provider, profile);
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+      throw error;
+    }
+    return resolveOAuthUser(provider, profile);
+  }
+}
+
+async function resolveOAuthUser(provider: OAuthProvider, profile: OAuthProfile) {
   const linked = await prisma.oAuthAccount.findUnique({
     where: {
       provider_providerAccountId: { provider, providerAccountId: profile.providerAccountId },

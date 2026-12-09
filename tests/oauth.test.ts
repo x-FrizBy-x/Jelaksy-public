@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  KnownRequestError: class KnownRequestError extends Error {
+    code: string;
+    constructor(code: string) {
+      super(code);
+      this.code = code;
+    }
+  },
   accountFind: vi.fn(),
   accountCreate: vi.fn(),
   userFind: vi.fn(),
@@ -11,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   resetTokenDeleteMany: vi.fn(),
 }));
 
+vi.mock("@/app/generated/prisma/client", () => ({
+  Prisma: { PrismaClientKnownRequestError: mocks.KnownRequestError },
+}));
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
 vi.mock("@/lib/prisma", () => {
   const prisma = {
@@ -141,5 +151,45 @@ describe("findOrCreateOAuthUser", () => {
     });
     expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
     expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("signs in through the link a parallel callback just created", async () => {
+    // First pass: no link, no user; the create loses the race.
+    mocks.accountFind.mockResolvedValueOnce(null).mockResolvedValueOnce({ userId: 7 });
+    mocks.userFind.mockResolvedValue(null);
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+
+    expect(await findOrCreateOAuthUser("google", profile)).toBe(7);
+    expect(mocks.userCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("links to an account a parallel registration just created", async () => {
+    mocks.userFind
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 8, emailVerified: null });
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+
+    expect(await findOrCreateOAuthUser("google", profile)).toBe(8);
+    // The retry takes the normal takeover path for an unverified account.
+    expect(mocks.accountCreate).toHaveBeenCalledWith({
+      data: { userId: 8, provider: "google", providerAccountId: "g-1" },
+    });
+    expect(mocks.userUpdateMany.mock.calls[0][0].where).toEqual({ id: 8, emailVerified: null });
+  });
+
+  it("retries only once", async () => {
+    mocks.userFind.mockResolvedValue(null);
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+
+    await expect(findOrCreateOAuthUser("google", profile)).rejects.toThrow("P2002");
+    expect(mocks.userCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry other database errors", async () => {
+    mocks.userFind.mockResolvedValue(null);
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2034"));
+
+    await expect(findOrCreateOAuthUser("google", profile)).rejects.toThrow("P2034");
+    expect(mocks.userCreate).toHaveBeenCalledTimes(1);
   });
 });
