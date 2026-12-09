@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   deleteAccount,
   signOutOtherSessions,
+  unlinkProvider,
   updateName,
   type SettingsState,
 } from "./actions";
@@ -84,5 +86,86 @@ export function DeleteAccountForm({ email }: { email: string }) {
       </div>
       <Status state={state} />
     </form>
+  );
+}
+
+export function UnlinkProviderForm({
+  provider,
+  label,
+  isLastMethod,
+}: {
+  provider: string;
+  label: string;
+  isLastMethod: boolean;
+}) {
+  const [state, action, pending] = useActionState(unlinkProvider, {});
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    if (!pending) setOpen(false);
+  };
+  const titleId = `unlink-${provider}-title`;
+  const descriptionId = `unlink-${provider}-description`;
+
+  return (
+    <>
+      <button
+        className={styles.secondaryButton}
+        type="button"
+        disabled={isLastMethod}
+        title={isLastMethod ? "Your only way to sign in. Set a password first." : undefined}
+        onClick={() => setOpen(true)}
+      >
+        Remove
+      </button>
+      {/* Portalled: .card's backdrop-filter would otherwise contain the fixed backdrop. */}
+      {open &&
+        createPortal(
+          <div
+            className={styles.dialogBackdrop}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) close();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") close();
+            }}
+          >
+            <section
+              className={styles.dialog}
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              aria-describedby={descriptionId}
+            >
+              <p className={styles.eyebrow}>SIGN-IN METHOD</p>
+              <h2 id={titleId}>Remove {label} sign-in?</h2>
+              <p id={descriptionId} className={styles.dialogText}>
+                You won&apos;t be able to sign in with <strong>{label}</strong> anymore, and every other
+                device will be signed out. You stay signed in here.
+              </p>
+              {state.error && (
+                <p className={styles.error} role="alert">
+                  {state.error}
+                </p>
+              )}
+              <form action={action} className={styles.dialogActions}>
+                <input type="hidden" name="provider" value={provider} />
+                <button
+                  className={styles.secondaryButton}
+                  type="button"
+                  autoFocus
+                  disabled={pending}
+                  onClick={close}
+                >
+                  Keep {label}
+                </button>
+                <button className={styles.dangerButton} type="submit" disabled={pending}>
+                  {pending ? "Removing..." : `Yes, remove ${label}`}
+                </button>
+              </form>
+            </section>
+          </div>,
+          document.body
+        )}
+    </>
   );
 }

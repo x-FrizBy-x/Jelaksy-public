@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   cookieDelete: vi.fn(),
   revalidatePath: vi.fn(),
   aggregate: vi.fn(),
+  userFindUnique: vi.fn(),
+  oauthDeleteMany: vi.fn(),
+  queryRaw: vi.fn(),
 }));
 
 // redirect() throws in Next; mirror that so code after it can't run.
@@ -24,14 +27,24 @@ vi.mock("@/lib/session", () => ({
   getCurrentUser: mocks.getCurrentUser,
   setSessionCookie: mocks.setSessionCookie,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    user: { update: mocks.userUpdate, delete: mocks.userDelete },
+vi.mock("@/lib/prisma", () => {
+  const prisma = {
+    user: { update: mocks.userUpdate, delete: mocks.userDelete, findUnique: mocks.userFindUnique },
+    oAuthAccount: { deleteMany: mocks.oauthDeleteMany },
     chatUsage: { aggregate: mocks.aggregate },
-  },
-}));
+    $queryRaw: mocks.queryRaw,
+    // Interactive transactions run against the same mocked client.
+    $transaction: (fn: (tx: unknown) => unknown) => fn(prisma),
+  };
+  return { prisma };
+});
 
-import { deleteAccount, signOutOtherSessions, updateName } from "@/app/platform/settings/actions";
+import {
+  deleteAccount,
+  signOutOtherSessions,
+  unlinkProvider,
+  updateName,
+} from "@/app/platform/settings/actions";
 import { CHAT_MAX_REQUESTS, CHAT_TOKEN_BUDGET, getChatUsage } from "@/lib/rate-limit";
 
 const user = { id: 7, name: "Ada", email: "Ada@Example.com", plan: "Basic" as const };
@@ -89,6 +102,102 @@ describe("signOutOtherSessions", () => {
     await expect(signOutOtherSessions()).rejects.toThrow("REDIRECT:/authorization");
     expect(mocks.userUpdate).not.toHaveBeenCalled();
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+  });
+});
+
+describe("unlinkProvider", () => {
+  const accountWith = (passwordHash: string | null, ...providers: string[]) =>
+    mocks.userFindUnique.mockResolvedValue({
+      passwordHash,
+      oauthAccounts: providers.map((provider) => ({ provider })),
+    });
+
+  beforeEach(() => {
+    mocks.getCurrentUser.mockResolvedValue(user);
+    mocks.userUpdate.mockResolvedValue({ sessionVersion: 4 });
+  });
+
+  it("removes the provider, signs out other sessions and keeps this browser signed in", async () => {
+    accountWith("hash", "google");
+
+    const result = await unlinkProvider({}, form({ provider: "google" }));
+
+    expect(result).toEqual({ message: "Google removed. Every other device was signed out." });
+    expect(mocks.oauthDeleteMany).toHaveBeenCalledWith({ where: { userId: 7, provider: "google" } });
+    expect(mocks.userUpdate).toHaveBeenCalledWith({
+      where: { id: 7 },
+      data: { sessionVersion: { increment: 1 } },
+      select: { sessionVersion: true },
+    });
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith(7, 4);
+  });
+
+  it("locks the user row before reading the sign-in methods", async () => {
+    accountWith("hash", "google");
+
+    await unlinkProvider({}, form({ provider: "google" }));
+
+    const [sql, userId] = mocks.queryRaw.mock.calls[0];
+    expect(sql.join("?")).toContain("FOR NO KEY UPDATE");
+    expect(userId).toBe(7);
+    expect(mocks.queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.userFindUnique.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("allows removing one provider when another is left", async () => {
+    accountWith(null, "google", "github");
+
+    const result = await unlinkProvider({}, form({ provider: "github" }));
+
+    expect(result.message).toContain("GitHub removed");
+    expect(mocks.oauthDeleteMany).toHaveBeenCalled();
+  });
+
+  it("refuses to remove the only sign-in method", async () => {
+    accountWith(null, "google");
+
+    const result = await unlinkProvider({}, form({ provider: "google" }));
+
+    expect(result.error).toContain("only way to sign in");
+    expect(mocks.oauthDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.userUpdate).not.toHaveBeenCalled();
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+  });
+
+  it("counts two links from the same provider as one method", async () => {
+    // Two GitHub accounts that held the same verified email; both rows would go.
+    accountWith(null, "github", "github");
+
+    const result = await unlinkProvider({}, form({ provider: "github" }));
+
+    expect(result.error).toContain("only way to sign in");
+    expect(mocks.oauthDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses a provider that isn't connected", async () => {
+    accountWith("hash", "github");
+
+    const result = await unlinkProvider({}, form({ provider: "google" }));
+
+    expect(result.error).toContain("isn't connected");
+    expect(mocks.oauthDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unknown provider without touching the database", async () => {
+    const result = await unlinkProvider({}, form({ provider: "apple" }));
+
+    expect(result.error).toBe("Unknown sign-in method.");
+    expect(mocks.queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("redirects a signed-out caller without touching anything", async () => {
+    mocks.getCurrentUser.mockResolvedValue(null);
+
+    await expect(unlinkProvider({}, form({ provider: "google" }))).rejects.toThrow(
+      "REDIRECT:/authorization"
+    );
+    expect(mocks.queryRaw).not.toHaveBeenCalled();
   });
 });
 
