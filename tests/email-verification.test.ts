@@ -40,6 +40,8 @@ beforeEach(() => {
     typeof arg === "function" ? arg(db) : Promise.resolve([])
   );
   db.emailVerificationToken.deleteMany.mockResolvedValue({ count: 1 });
+  // The locked user row exists.
+  db.$queryRaw.mockResolvedValue([{ "?column?": 1 }]);
 });
 
 describe("sendVerificationEmail", () => {
@@ -62,6 +64,27 @@ describe("sendVerificationEmail", () => {
     await sendVerificationEmail({ id: 7, email: "a@b.co", name: "Ann" });
 
     expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+  });
+
+  it("takes KEY SHARE on the user row before replacing tokens, the order account deletion uses", async () => {
+    await sendVerificationEmail({ id: 7, email: "a@b.co", name: "Ann" });
+
+    const [sql, userId] = db.$queryRaw.mock.calls[0];
+    expect(sql.join("?")).toContain("FOR KEY SHARE");
+    expect(userId).toBe(7);
+    expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      db.emailVerificationToken.deleteMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("writes and sends nothing when the account was deleted meanwhile", async () => {
+    db.$queryRaw.mockResolvedValue([]);
+
+    await sendVerificationEmail({ id: 7, email: "a@b.co", name: "Ann" });
+
+    expect(db.emailVerificationToken.deleteMany).not.toHaveBeenCalled();
+    expect(db.emailVerificationToken.create).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 });
 

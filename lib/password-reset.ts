@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
 import { maskEmail, sendEmail } from "@/lib/email";
 import { hashToken, newToken } from "@/lib/email-verification";
-import { applyNewPassword, lockUserRow } from "@/lib/password";
+import { applyNewPassword, lockUserRow, lockUserRowShared } from "@/lib/password";
 
 export const RESET_TTL_MS = 60 * 60 * 1000;
 export const RESET_COOLDOWN_MS = 60 * 1000;
@@ -11,16 +11,23 @@ export const RESET_COOLDOWN_MS = 60 * 1000;
 export async function sendPasswordResetEmail(user: { id: number; email: string; name: string }) {
   const token = newToken();
 
-  await prisma.$transaction([
-    prisma.passwordResetToken.deleteMany({ where: { userId: user.id } }),
-    prisma.passwordResetToken.create({
+  const stored = await prisma.$transaction(async (tx) => {
+    // User row before token rows (see lockUserRowShared).
+    if (!(await lockUserRowShared(tx, user.id))) return false;
+
+    await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
+    await tx.passwordResetToken.create({
       data: {
         userId: user.id,
         tokenHash: hashToken(token),
         expiresAt: new Date(Date.now() + RESET_TTL_MS),
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+
+  // The account was deleted in the meantime.
+  if (!stored) return;
 
   const link = `${getEnv().APP_URL}/authorization/reset-password?token=${token}`;
 

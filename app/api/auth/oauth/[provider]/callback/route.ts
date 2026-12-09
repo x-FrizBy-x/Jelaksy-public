@@ -1,7 +1,14 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { setSessionCookie } from "@/lib/session";
-import { fetchOAuthProfile, findOrCreateOAuthUser, isOAuthProvider } from "@/lib/oauth";
+import {
+  fetchOAuthProfile,
+  findOrCreateOAuthUser,
+  isOAuthProvider,
+  sendProviderLinkedNotice,
+  type OAuthSignIn,
+} from "@/lib/oauth";
 
 export async function GET(
   request: Request,
@@ -27,7 +34,7 @@ export async function GET(
     redirect("/authorization?error=oauth_failed");
   }
 
-  let userId: number | null = null;
+  let signIn: OAuthSignIn | null = null;
   let failed = false;
   let unavailable = false;
 
@@ -35,7 +42,7 @@ export async function GET(
     const profile = await fetchOAuthProfile(provider, code, codeVerifier);
 
     if (profile) {
-      userId = await findOrCreateOAuthUser(provider, profile);
+      signIn = await findOrCreateOAuthUser(provider, profile);
     } else {
       unavailable = true;
     }
@@ -53,11 +60,20 @@ export async function GET(
     redirect("/authorization?error=oauth_unavailable");
   }
 
-  if (userId === null) {
+  if (signIn === null) {
     redirect("/authorization?error=oauth_email_unverified");
   }
 
-  await setSessionCookie(userId);
+  const { notifyEmail } = signIn;
+  if (notifyEmail) {
+    after(() =>
+      sendProviderLinkedNotice(provider, notifyEmail).catch((error) => {
+        console.error(`Failed to send the ${provider} link notice`, error);
+      })
+    );
+  }
+
+  await setSessionCookie(signIn.userId);
 
   redirect("/platform");
 }

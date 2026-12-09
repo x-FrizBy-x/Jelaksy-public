@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  KnownRequestError: class KnownRequestError extends Error {
+    code: string;
+    constructor(code: string) {
+      super(code);
+      this.code = code;
+    }
+  },
   accountFind: vi.fn(),
   accountCreate: vi.fn(),
   userFind: vi.fn(),
@@ -9,8 +16,13 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   tokenDeleteMany: vi.fn(),
   resetTokenDeleteMany: vi.fn(),
+  sendEmail: vi.fn(),
 }));
 
+vi.mock("@/app/generated/prisma/client", () => ({
+  Prisma: { PrismaClientKnownRequestError: mocks.KnownRequestError },
+}));
+vi.mock("@/lib/email", () => ({ sendEmail: mocks.sendEmail }));
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ APP_URL: "http://app.test" }) }));
 vi.mock("@/lib/prisma", () => {
   const prisma = {
@@ -27,7 +39,7 @@ vi.mock("@/lib/prisma", () => {
   return { prisma };
 });
 
-import { findOrCreateOAuthUser, isOAuthProvider } from "@/lib/oauth";
+import { findOrCreateOAuthUser, isOAuthProvider, sendProviderLinkedNotice } from "@/lib/oauth";
 
 const profile = {
   providerAccountId: "g-1",
@@ -58,7 +70,7 @@ describe("findOrCreateOAuthUser", () => {
   it("returns the user of an existing link without touching accounts", async () => {
     mocks.accountFind.mockResolvedValue({ userId: 3 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toBe(3);
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 3, notifyEmail: null });
     expect(mocks.userFind).not.toHaveBeenCalled();
   });
 
@@ -73,7 +85,7 @@ describe("findOrCreateOAuthUser", () => {
     mocks.userFind.mockResolvedValue(null);
     mocks.userCreate.mockResolvedValue({ id: 9 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toBe(9);
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 9, notifyEmail: null });
 
     const { data } = mocks.userCreate.mock.calls[0][0];
 
@@ -85,7 +97,7 @@ describe("findOrCreateOAuthUser", () => {
   it("links to a verified existing account and keeps its password", async () => {
     mocks.userFind.mockResolvedValue({ id: 4, emailVerified: new Date() });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toBe(4);
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 4, notifyEmail: "ann@example.com" });
 
     expect(mocks.userUpdateMany).not.toHaveBeenCalled();
     expect(mocks.accountCreate).toHaveBeenCalledWith({
@@ -96,7 +108,7 @@ describe("findOrCreateOAuthUser", () => {
   it("drops the password when taking over an unverified password account", async () => {
     mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toBe(5);
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 5, notifyEmail: null });
 
     const { where, data } = mocks.userUpdateMany.mock.calls[0][0];
 
@@ -134,12 +146,65 @@ describe("findOrCreateOAuthUser", () => {
     mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
     mocks.userUpdateMany.mockResolvedValue({ count: 0 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toBe(5);
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 5, notifyEmail: "ann@example.com" });
 
     expect(mocks.accountCreate).toHaveBeenCalledWith({
       data: { userId: 5, provider: "google", providerAccountId: "g-1" },
     });
     expect(mocks.tokenDeleteMany).not.toHaveBeenCalled();
     expect(mocks.resetTokenDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("signs in through the link a parallel callback just created", async () => {
+    // First pass: no link, no user; the create loses the race.
+    mocks.accountFind.mockResolvedValueOnce(null).mockResolvedValueOnce({ userId: 7 });
+    mocks.userFind.mockResolvedValue(null);
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 7, notifyEmail: null });
+    expect(mocks.userCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("links to an account a parallel registration just created", async () => {
+    mocks.userFind
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 8, emailVerified: null });
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ userId: 8, notifyEmail: null });
+    // The retry takes the normal takeover path for an unverified account.
+    expect(mocks.accountCreate).toHaveBeenCalledWith({
+      data: { userId: 8, provider: "google", providerAccountId: "g-1" },
+    });
+    expect(mocks.userUpdateMany.mock.calls[0][0].where).toEqual({ id: 8, emailVerified: null });
+  });
+
+  it("retries only once", async () => {
+    mocks.userFind.mockResolvedValue(null);
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
+
+    await expect(findOrCreateOAuthUser("google", profile)).rejects.toThrow("P2002");
+    expect(mocks.userCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry other database errors", async () => {
+    mocks.userFind.mockResolvedValue(null);
+    mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2034"));
+
+    await expect(findOrCreateOAuthUser("google", profile)).rejects.toThrow("P2034");
+    expect(mocks.userCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sendProviderLinkedNotice", () => {
+  it("tells the owner which provider was added and how to remove it", async () => {
+    await sendProviderLinkedNotice("github", "ann@example.com");
+
+    const { to, subject, text, html } = mocks.sendEmail.mock.calls[0][0];
+    expect(to).toBe("ann@example.com");
+    expect(subject).toContain("GitHub sign-in was added");
+    expect(text).toContain("http://app.test/platform/settings");
+    expect(text).toContain("http://app.test/authorization/forgot-password");
+    expect(html).toContain('href="http://app.test/platform/settings"');
   });
 });
