@@ -306,6 +306,63 @@
   background: rgba(255, 255, 255, 0.025);
 }
 
+.methodActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Confirmation dialog, matching the project page's delete dialog. */
+.dialogBackdrop {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 22px;
+  background: rgba(2, 7, 15, 0.78);
+  backdrop-filter: blur(9px);
+}
+
+.dialog {
+  width: min(100%, 440px);
+  padding: 30px;
+  border: 1px solid rgba(255, 130, 130, 0.24);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(145deg, #142238, #091422);
+  box-shadow: var(--shadow-card);
+}
+
+.dialog h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: var(--tracking-snug);
+}
+
+.dialogText {
+  margin: 12px 0 24px;
+  color: #9aacc2;
+  font-size: 0.82rem;
+  line-height: 1.65;
+}
+
+.dialogText strong {
+  color: #e5effb;
+}
+
+.dialog .error {
+  margin: -12px 0 18px;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
 .methodName {
   font-size: 0.9rem;
   font-weight: 500;

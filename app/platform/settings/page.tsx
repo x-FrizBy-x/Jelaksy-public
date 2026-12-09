@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { PLAN_LIMITS } from "@/lib/plans";
 import { getChatUsage } from "@/lib/rate-limit";
 import PlanIcon from "@/components/PlanIcon";
-import { DeleteAccountForm, NameForm, SignOutOthersForm } from "./SettingsForms";
+import { DeleteAccountForm, NameForm, SignOutOthersForm, UnlinkProviderForm } from "./SettingsForms";
 import styles from "./Settings.module.css";
 
 export const metadata = { title: "Settings | Jelaksy" };
@@ -30,6 +30,10 @@ export default async function SettingsPage() {
   ]);
   if (!account) redirect("/authorization");
 
+  // The server action enforces this too; here it only disables the button.
+  // Removing a provider removes all of its rows, so only other providers count.
+  const isLastMethod = (provider: string) =>
+    !account.passwordHash && !account.oauthAccounts.some((a) => a.provider !== provider);
   const { maxProjects } = PLAN_LIMITS[user.plan];
   const projectPercent = maxProjects === null ? null : Math.min(100, Math.round((projectCount / maxProjects) * 100));
   const chatPercent = Math.min(100, Math.round((usage.tokensUsed / usage.tokenBudget) * 100));
@@ -146,7 +150,14 @@ export default async function SettingsPage() {
               <li key={provider}>
                 <span className={styles.methodName}>{providerLabels[provider]}</span>
                 {linked ? (
-                  <span className={styles.badgeOn}>Connected {formatDate(linked.createdAt)}</span>
+                  <span className={styles.methodActions}>
+                    <span className={styles.badgeOn}>Connected {formatDate(linked.createdAt)}</span>
+                    <UnlinkProviderForm
+                      provider={provider}
+                      label={providerLabels[provider]}
+                      isLastMethod={isLastMethod(provider)}
+                    />
+                  </span>
                 ) : (
                   <span className={styles.badgeOff}>Not connected</span>
                 )}
@@ -158,6 +169,9 @@ export default async function SettingsPage() {
           <p className={styles.hint}>
             To add a password, use <Link href="/authorization/forgot-password">Forgot password</Link> with
             your email address.
+            {account.oauthAccounts.length > 0 &&
+              ["google", "github"].some(isLastMethod) &&
+              " You need one before you can remove your only connected sign-in."}
           </p>
         )}
         <div className={styles.divider} />
