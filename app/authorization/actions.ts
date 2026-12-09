@@ -9,6 +9,7 @@ import { setSessionCookie } from "@/lib/session";
 import { completeVerification } from "@/lib/email-verification";
 import { completePasswordReset, handlePasswordResetRequest } from "@/lib/password-reset";
 import { handleRegistration, resendVerificationLink } from "@/lib/registration";
+import { LINK_BROWSER_COOKIE, confirmOAuthLink, type OAuthLinkResult } from "@/lib/oauth";
 import {
   DUMMY_PASSWORD_HASH,
   NameSchema,
@@ -292,4 +293,43 @@ export async function logoutUser() {
   cookieStore.delete("session");
 
   redirect("/authorization");
+}
+
+export type LinkProviderState = { error?: string };
+
+// The POST from the link-provider page: uses the emailed token up and adds the
+// Google/GitHub sign-in. It signs no one in; the user then signs in with it.
+export async function confirmProviderLink(
+  _prevState: LinkProviderState,
+  formData: FormData
+): Promise<LinkProviderState> {
+  const token = String(formData.get("token") ?? "");
+
+  if (!token) {
+    redirect("/authorization?error=oauth_link_invalid");
+  }
+
+  let result: OAuthLinkResult;
+  try {
+    const browserNonce = (await cookies()).get(LINK_BROWSER_COOKIE)?.value;
+    result = await confirmOAuthLink(token, browserNonce);
+  } catch (error) {
+    // Nothing was committed, so the same link can be tried again.
+    console.error("Failed to confirm a provider link", error);
+    return { error: "Something went wrong. Please try again." };
+  }
+
+  if (result.status === "invalid") {
+    redirect("/authorization?error=oauth_link_invalid");
+  }
+
+  if (result.status === "wrong_browser") {
+    return { error: "Open this link in the browser you signed in with." };
+  }
+
+  if (result.status === "linked_elsewhere") {
+    redirect("/authorization?error=oauth_link_elsewhere");
+  }
+
+  redirect(`/authorization?notice=oauth_linked_${result.provider}`);
 }

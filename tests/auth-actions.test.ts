@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   handlePasswordResetRequest: vi.fn(),
   handleRegistration: vi.fn(),
   resendVerificationLink: vi.fn(),
+  confirmOAuthLink: vi.fn(),
 }));
 
 // redirect() throws in Next; mirror that so code after it can't run.
@@ -26,7 +27,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ delete: mocks.cookieDelete }),
+  cookies: async () => ({
+    delete: mocks.cookieDelete,
+    get: (name: string) => (name === "oauth_link_browser" ? { value: "nonce" } : undefined),
+  }),
   headers: async () => new Headers(),
 }));
 // after() callbacks are queued so tests can check what runs post-response.
@@ -56,6 +60,10 @@ vi.mock("@/lib/password-reset", () => ({
   completePasswordReset: mocks.completePasswordReset,
   handlePasswordResetRequest: mocks.handlePasswordResetRequest,
 }));
+vi.mock("@/lib/oauth", () => ({
+  LINK_BROWSER_COOKIE: "oauth_link_browser",
+  confirmOAuthLink: mocks.confirmOAuthLink,
+}));
 vi.mock("@/lib/registration", () => ({
   handleRegistration: mocks.handleRegistration,
   resendVerificationLink: mocks.resendVerificationLink,
@@ -63,6 +71,7 @@ vi.mock("@/lib/registration", () => ({
 
 import {
   completeSignup,
+  confirmProviderLink,
   loginUser,
   registerUser,
   requestPasswordReset,
@@ -353,5 +362,57 @@ describe("resetPassword", () => {
       "REDIRECT:/authorization/forgot-password?error=reset_invalid"
     );
     expect(mocks.cookieDelete).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirmProviderLink", () => {
+  it("links the provider and sends the user to sign in with it, without signing in", async () => {
+    mocks.confirmOAuthLink.mockResolvedValue({ status: "linked", provider: "github" });
+
+    await expect(confirmProviderLink({}, form({ token: "tok" }))).rejects.toThrow(
+      "REDIRECT:/authorization?notice=oauth_linked_github"
+    );
+    expect(mocks.confirmOAuthLink).toHaveBeenCalledWith("tok", "nonce");
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+  });
+
+  it("keeps the link usable and explains when opened in another browser", async () => {
+    mocks.confirmOAuthLink.mockResolvedValue({ status: "wrong_browser" });
+
+    expect(await confirmProviderLink({}, form({ token: "tok" }))).toEqual({
+      error: "Open this link in the browser you signed in with.",
+    });
+  });
+
+  it("reports an invalid, expired or used link", async () => {
+    mocks.confirmOAuthLink.mockResolvedValue({ status: "invalid" });
+
+    await expect(confirmProviderLink({}, form({ token: "tok" }))).rejects.toThrow(
+      "REDIRECT:/authorization?error=oauth_link_invalid"
+    );
+  });
+
+  it("reports a provider account that belongs to another user", async () => {
+    mocks.confirmOAuthLink.mockResolvedValue({ status: "linked_elsewhere", provider: "google" });
+
+    await expect(confirmProviderLink({}, form({ token: "tok" }))).rejects.toThrow(
+      "REDIRECT:/authorization?error=oauth_link_elsewhere"
+    );
+  });
+
+  it("rejects a missing token without touching the database", async () => {
+    await expect(confirmProviderLink({}, form({}))).rejects.toThrow(
+      "REDIRECT:/authorization?error=oauth_link_invalid"
+    );
+    expect(mocks.confirmOAuthLink).not.toHaveBeenCalled();
+  });
+
+  it("shows a retryable error when the database fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.confirmOAuthLink.mockRejectedValue(new Error("db down"));
+
+    expect(await confirmProviderLink({}, form({ token: "tok" }))).toEqual({
+      error: "Something went wrong. Please try again.",
+    });
   });
 });

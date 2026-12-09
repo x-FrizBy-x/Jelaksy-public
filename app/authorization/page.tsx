@@ -15,11 +15,16 @@ const errorMessages: Record<string, string> = {
 	oauth_unavailable: "That sign-in method isn't available right now.",
 	oauth_email_unverified: "Your provider account has no verified email address, so we can't sign you in with it.",
 	verify_invalid: "That link is invalid, has expired or was already used. Register again with the same email to get a new one.",
+	oauth_link_invalid: "That confirmation link is invalid, has expired or was already used. Sign in with the provider again to get a new one.",
+	oauth_link_elsewhere: "That provider account is already connected to a different Jelaksy account, so it wasn't added.",
 };
 
 const noticeMessages: Record<string, string> = {
 	password_reset: "Your password was changed. Log in with your new password.",
 	account_deleted: "Your account and all its projects were deleted.",
+	oauth_link_sent: "This email already has a Jelaksy account. We sent it a link to confirm adding this sign-in method. Open the link, then sign in again.",
+	oauth_linked_google: "Google is now connected to your account. Sign in with Google below.",
+	oauth_linked_github: "GitHub is now connected to your account. Sign in with GitHub below.",
 };
 
 type AuthorizationPageProps = {

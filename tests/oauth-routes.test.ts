@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -8,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   fetchOAuthProfile: vi.fn(),
   findOrCreateOAuthUser: vi.fn(),
   setSessionCookie: vi.fn(),
-  sendProviderLinkedNotice: vi.fn(),
+  requestOAuthLink: vi.fn(),
   after: vi.fn(),
 }));
 
@@ -35,18 +36,22 @@ vi.mock("@/lib/oauth", () => ({
   createAuthorizationUrl: mocks.createAuthorizationUrl,
   fetchOAuthProfile: mocks.fetchOAuthProfile,
   findOrCreateOAuthUser: mocks.findOrCreateOAuthUser,
-  sendProviderLinkedNotice: mocks.sendProviderLinkedNotice,
+  requestOAuthLink: mocks.requestOAuthLink,
+  LINK_BROWSER_COOKIE: "oauth_link_browser",
+  LINK_REQUEST_TTL_MS: 60 * 60 * 1000,
 }));
 
 import { GET as start } from "@/app/api/auth/oauth/[provider]/route";
 import { GET as callback } from "@/app/api/auth/oauth/[provider]/callback/route";
 
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const ctx = (provider: string) => ({ params: Promise.resolve({ provider }) });
 const callbackRequest = (query: string) =>
   new Request(`http://app.test/api/auth/oauth/google/callback?${query}`);
 
-function storedCookies(state: string | undefined, verifier: string | undefined) {
+function storedCookies(state: string | undefined, verifier: string | undefined, linkBrowser?: string) {
   mocks.cookieGet.mockImplementation((name: string) => {
+    if (name === "oauth_link_browser") return linkBrowser === undefined ? undefined : { value: linkBrowser };
     const value = name.startsWith("oauth_state_") ? state : verifier;
     return value === undefined ? undefined : { value };
   });
@@ -143,7 +148,7 @@ describe("OAuth callback route", () => {
   it("reports an unverified provider email without signing in", async () => {
     storedCookies("state-1", "v");
     mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "1" });
-    mocks.findOrCreateOAuthUser.mockResolvedValue(null);
+    mocks.findOrCreateOAuthUser.mockResolvedValue({ kind: "email_unverified" });
 
     await expect(callback(callbackRequest("code=c&state=state-1"), ctx("google"))).rejects.toThrow(
       "REDIRECT:/authorization?error=oauth_email_unverified"
@@ -154,7 +159,7 @@ describe("OAuth callback route", () => {
   it("signs the user in on success", async () => {
     storedCookies("state-1", "verifier-1");
     mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "1" });
-    mocks.findOrCreateOAuthUser.mockResolvedValue({ userId: 9, notifyEmail: null });
+    mocks.findOrCreateOAuthUser.mockResolvedValue({ kind: "signed_in", userId: 9 });
 
     await expect(callback(callbackRequest("code=c&state=state-1"), ctx("google"))).rejects.toThrow(
       "REDIRECT:/platform"
@@ -164,21 +169,59 @@ describe("OAuth callback route", () => {
     expect(mocks.after).not.toHaveBeenCalled();
   });
 
-  it("emails the owner after the response when the provider was added to their account", async () => {
+  it("asks the owner to confirm by email instead of signing in to their account", async () => {
     storedCookies("state-1", "verifier-1");
-    mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "1" });
-    mocks.findOrCreateOAuthUser.mockResolvedValue({ userId: 4, notifyEmail: "ann@example.com" });
-    mocks.sendProviderLinkedNotice.mockRejectedValue(new Error("smtp down"));
+    mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "gh-1", handle: "ann-codes" });
+    mocks.findOrCreateOAuthUser.mockResolvedValue({
+      kind: "confirm_link",
+      userId: 4,
+      email: "ann@example.com",
+    });
+    mocks.requestOAuthLink.mockRejectedValue(new Error("smtp down"));
 
     await expect(callback(callbackRequest("code=c&state=state-1"), ctx("github"))).rejects.toThrow(
-      "REDIRECT:/platform"
+      "REDIRECT:/authorization?notice=oauth_link_sent"
     );
-    expect(mocks.setSessionCookie).toHaveBeenCalledWith(4);
-    expect(mocks.sendProviderLinkedNotice).not.toHaveBeenCalled();
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+    // Sent after the response.
+    expect(mocks.requestOAuthLink).not.toHaveBeenCalled();
 
     // A failed send is logged, not thrown.
     await mocks.after.mock.calls[0][0]();
-    expect(mocks.sendProviderLinkedNotice).toHaveBeenCalledWith("github", "ann@example.com");
+    // The request stores the hash of the cookie this browser just got.
+    const [name, nonce, options] = mocks.cookieSet.mock.calls[0];
+    expect(name).toBe("oauth_link_browser");
+    expect(nonce).toHaveLength(64);
+    expect(options).toMatchObject({
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 3600,
+    });
+    expect(mocks.requestOAuthLink).toHaveBeenCalledWith(
+      "github",
+      { providerAccountId: "gh-1", handle: "ann-codes" },
+      { userId: 4, email: "ann@example.com" },
+      sha256(nonce)
+    );
     expect(console.error).toHaveBeenCalled();
+  });
+
+  it("reuses this browser's link cookie so its other pending requests stay valid", async () => {
+    storedCookies("state-1", "verifier-1", "existing-nonce");
+    mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "g-1", handle: null });
+    mocks.requestOAuthLink.mockResolvedValue(undefined);
+    mocks.findOrCreateOAuthUser.mockResolvedValue({
+      kind: "confirm_link",
+      userId: 4,
+      email: "ann@example.com",
+    });
+
+    await expect(callback(callbackRequest("code=c&state=state-1"), ctx("google"))).rejects.toThrow(
+      "REDIRECT:/authorization?notice=oauth_link_sent"
+    );
+    expect(mocks.cookieSet.mock.calls[0][1]).toBe("existing-nonce");
+    await mocks.after.mock.calls[0][0]();
+    expect(mocks.requestOAuthLink.mock.calls[0][3]).toBe(sha256("existing-nonce"));
   });
 });

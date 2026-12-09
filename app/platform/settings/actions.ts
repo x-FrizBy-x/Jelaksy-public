@@ -80,6 +80,8 @@ export async function unlinkProvider(
     }
 
     await tx.oAuthAccount.deleteMany({ where: { userId: user.id, provider } });
+    // A pending confirmation for this provider must not bring it back.
+    await tx.oAuthLinkRequest.deleteMany({ where: { userId: user.id, provider } });
     const { sessionVersion } = await tx.user.update({
       where: { id: user.id },
       data: { sessionVersion: { increment: 1 } },

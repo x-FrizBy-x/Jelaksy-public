@@ -40,8 +40,10 @@ export const hashPassword = (password: string) => bcrypt.hash(password, BCRYPT_C
 // Keep it NO KEY UPDATE, not FOR UPDATE: inserting a token takes KEY SHARE on
 // the user row for the foreign key, which FOR UPDATE would block, so the
 // send-link functions (token rows, then that check) could deadlock against it.
+// False when the user no longer exists.
 export async function lockUserRow(tx: Prisma.TransactionClient, userId: number) {
-  await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+  const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+  return rows.length > 0;
 }
 
 // For the send-link functions, which replace a user's token rows: take the
@@ -75,6 +77,9 @@ export async function applyNewPassword(
   });
   await tx.emailVerificationToken.deleteMany({ where: { userId } });
   await tx.passwordResetToken.deleteMany({ where: { userId } });
+  // Pending Google/GitHub link confirmations go too: setting a password is
+  // also how an owner recovers from someone else's sign-in attempts.
+  await tx.oAuthLinkRequest.deleteMany({ where: { userId } });
 
   return sessionVersion;
 }

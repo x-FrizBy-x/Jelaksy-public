@@ -32,6 +32,7 @@ model User {
   oauthAccounts       OAuthAccount[]
   verificationTokens  EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
+  oauthLinkRequests   OAuthLinkRequest[]
 }
 
 model OAuthAccount {
@@ -67,6 +68,27 @@ model PasswordResetToken {
   tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// A Google/GitHub sign-in that matched an existing verified account by email.
+// Nothing is linked until the owner confirms from that inbox, in the browser
+// that signed in: the emailed token and a cookie set on that browser are both
+// needed, and only their SHA-256 hashes are stored. Single use.
+model OAuthLinkRequest {
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  provider          String
+  providerAccountId String
+  // Shown to the owner so they can tell whose account is asking (GitHub login).
+  providerHandle    String?
+  tokenHash         String   @unique
+  browserHash       String
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
