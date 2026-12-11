@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   emailVerificationToken: { deleteMany: vi.fn() },
   user: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   oAuthLinkRequest: { deleteMany: vi.fn() },
+  oAuthAccount: { deleteMany: vi.fn() },
 }));
 const sendEmail = vi.hoisted(() => vi.fn());
 
@@ -40,6 +41,7 @@ beforeEach(() => {
     typeof arg === "function" ? arg(db) : Promise.resolve([])
   );
   db.passwordResetToken.deleteMany.mockResolvedValue({ count: 1 });
+  db.oAuthAccount.deleteMany.mockResolvedValue({ count: 0 });
   // The locked user row exists.
   db.$queryRaw.mockResolvedValue([{ "?column?": 1 }]);
 });
@@ -161,7 +163,11 @@ describe("completePasswordReset", () => {
     db.passwordResetToken.findUnique.mockResolvedValue(record());
     db.user.update.mockResolvedValue({ sessionVersion: 3 });
 
-    expect(await completePasswordReset("good", "hash")).toEqual({ userId: 7, email: "a@b.co" });
+    expect(await completePasswordReset("good", "hash")).toEqual({
+      userId: 7,
+      email: "a@b.co",
+      removedProviderLinks: 0,
+    });
     expect(db.passwordResetToken.findUnique.mock.calls[0][0].where).toEqual({
       tokenHash: sha256("good"),
     });
@@ -177,6 +183,28 @@ describe("completePasswordReset", () => {
     expect(db.emailVerificationToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
     expect(db.passwordResetToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
     expect(db.oAuthLinkRequest.deleteMany).toHaveBeenCalledWith({ where: { userId: 7 } });
+  });
+
+  it("removes Google/GitHub links the owner never approved from their inbox", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue(record());
+    db.user.update.mockResolvedValue({ sessionVersion: 3 });
+    db.oAuthAccount.deleteMany.mockResolvedValue({ count: 2 });
+
+    expect(await completePasswordReset("good", "hash")).toMatchObject({ removedProviderLinks: 2 });
+    expect(db.oAuthAccount.deleteMany).toHaveBeenCalledWith({
+      where: { userId: 7, inboxConfirmed: false },
+    });
+    // Under the user row lock, like the rest of the reset.
+    expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      db.oAuthAccount.deleteMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("keeps links when the token is invalid", async () => {
+    db.passwordResetToken.findUnique.mockResolvedValue(null);
+
+    expect(await completePasswordReset("bad", "hash")).toBeNull();
+    expect(db.oAuthAccount.deleteMany).not.toHaveBeenCalled();
   });
   it("locks the user row before using up the token", async () => {
     db.passwordResetToken.findUnique.mockResolvedValue(record());

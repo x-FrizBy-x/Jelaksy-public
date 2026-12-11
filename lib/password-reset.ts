@@ -81,8 +81,10 @@ export async function findPasswordResetTarget(token: string) {
 }
 
 // Uses the token up and sets the password, which also verifies the email and
-// signs out every session. Null for an unknown or expired token, or one
-// another request used first.
+// signs out every session. Google/GitHub links never approved from this inbox
+// (made by a takeover or by creating the account) are removed: someone holding
+// a stale copy of the address may have made them. Null for an unknown or
+// expired token, or one another request used first.
 export async function completePasswordReset(token: string, passwordHash: string) {
   return prisma.$transaction(async (tx) => {
     const record = await tx.passwordResetToken.findUnique({
@@ -110,7 +112,14 @@ export async function completePasswordReset(token: string, passwordHash: string)
     }
 
     await applyNewPassword(tx, record.userId, passwordHash);
+    const removed = await tx.oAuthAccount.deleteMany({
+      where: { userId: record.userId, inboxConfirmed: false },
+    });
 
-    return { userId: record.userId, email: record.user.email };
+    return {
+      userId: record.userId,
+      email: record.user.email,
+      removedProviderLinks: removed.count,
+    };
   });
 }

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   },
   accountFind: vi.fn(),
   accountCreate: vi.fn(),
+  accountUpdate: vi.fn(),
   userFind: vi.fn(),
   userCreate: vi.fn(),
   userUpdateMany: vi.fn(),
@@ -38,7 +39,11 @@ vi.mock("@/lib/prisma", () => {
   const prisma = {
     $transaction: mocks.transaction,
     $queryRaw: mocks.queryRaw,
-    oAuthAccount: { findUnique: mocks.accountFind, create: mocks.accountCreate },
+    oAuthAccount: {
+      findUnique: mocks.accountFind,
+      create: mocks.accountCreate,
+      update: mocks.accountUpdate,
+    },
     emailVerificationToken: { deleteMany: mocks.tokenDeleteMany },
     passwordResetToken: { deleteMany: mocks.resetTokenDeleteMany },
     oAuthLinkRequest: {
@@ -124,7 +129,12 @@ describe("findOrCreateOAuthUser", () => {
 
     expect(data.emailVerified).toBeInstanceOf(Date);
     expect(data.passwordHash).toBeUndefined();
-    expect(data.oauthAccounts.create).toEqual({ provider: "google", providerAccountId: "g-1" });
+    // Never approved from an inbox, so a password reset removes it.
+    expect(data.oauthAccounts.create).toEqual({
+      provider: "google",
+      providerAccountId: "g-1",
+      inboxConfirmed: false,
+    });
   });
 
   it("asks a verified account's owner to confirm instead of linking", async () => {
@@ -156,7 +166,7 @@ describe("findOrCreateOAuthUser", () => {
     // Whoever registered first loses their sessions, verify and reset links.
     expect(data.sessionVersion).toEqual({ increment: 1 });
     expect(mocks.accountCreate).toHaveBeenCalledWith({
-      data: { userId: 5, provider: "google", providerAccountId: "g-1" },
+      data: { userId: 5, provider: "google", providerAccountId: "g-1", inboxConfirmed: false },
     });
     expect(mocks.tokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
     expect(mocks.resetTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 5 } });
@@ -362,7 +372,7 @@ describe("confirmOAuthLink", () => {
 
     expect(mocks.requestDeleteMany).toHaveBeenCalledWith({ where: { id: 11 } });
     expect(mocks.accountCreate).toHaveBeenCalledWith({
-      data: { userId: 4, provider: "github", providerAccountId: "gh-1" },
+      data: { userId: 4, provider: "github", providerAccountId: "gh-1", inboxConfirmed: true },
     });
   });
 
@@ -413,12 +423,16 @@ describe("confirmOAuthLink", () => {
     expect(mocks.accountCreate).not.toHaveBeenCalled();
   });
 
-  it("does nothing more if the provider account is already linked to this user", async () => {
+  it("marks an existing link to this user as inbox-confirmed", async () => {
     mocks.requestFindUnique.mockResolvedValue(record());
     mocks.accountFind.mockResolvedValue({ userId: 4 });
 
     expect(await confirmOAuthLink("tok", "nonce")).toEqual({ status: "linked", provider: "github" });
     expect(mocks.accountCreate).not.toHaveBeenCalled();
+    expect(mocks.accountUpdate).toHaveBeenCalledWith({
+      where: { provider_providerAccountId: { provider: "github", providerAccountId: "gh-1" } },
+      data: { inboxConfirmed: true },
+    });
   });
 
   it("never moves a provider account that another user has linked", async () => {
@@ -430,5 +444,6 @@ describe("confirmOAuthLink", () => {
       provider: "github",
     });
     expect(mocks.accountCreate).not.toHaveBeenCalled();
+    expect(mocks.accountUpdate).not.toHaveBeenCalled();
   });
 });

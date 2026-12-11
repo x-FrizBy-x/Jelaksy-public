@@ -344,15 +344,31 @@ describe("resetPassword", () => {
   });
 
   it("changes the password, signs out and sends to login without a session", async () => {
-    mocks.completePasswordReset.mockResolvedValue({ userId: 3, email: "ada@example.com" });
+    mocks.completePasswordReset.mockResolvedValue({
+      userId: 3,
+      email: "ada@example.com",
+      removedProviderLinks: 0,
+    });
 
     await expect(resetPassword({}, resetForm())).rejects.toThrow(
-      "REDIRECT:/authorization?notice=password_reset"
+      /^REDIRECT:\/authorization\?notice=password_reset$/
     );
     expect(mocks.completePasswordReset).toHaveBeenCalledWith("good", "new-hash");
     expect(mocks.clearLoginFailures).toHaveBeenCalledWith("ada@example.com");
     expect(mocks.cookieDelete).toHaveBeenCalledWith("session");
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+  });
+
+  it("says so when the reset removed unconfirmed Google/GitHub links", async () => {
+    mocks.completePasswordReset.mockResolvedValue({
+      userId: 3,
+      email: "ada@example.com",
+      removedProviderLinks: 1,
+    });
+
+    await expect(resetPassword({}, resetForm())).rejects.toThrow(
+      /^REDIRECT:\/authorization\?notice=password_reset_unlinked$/
+    );
   });
 
   it("redirects to request a new link for a bad token", async () => {
