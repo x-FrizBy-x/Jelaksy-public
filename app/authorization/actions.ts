@@ -284,7 +284,9 @@ export async function resetPassword(
   await clearLoginFailures(result.email);
   (await cookies()).delete("session");
 
-  redirect("/authorization?notice=password_reset");
+  redirect(
+    `/authorization?notice=${result.removedProviderLinks > 0 ? "password_reset_unlinked" : "password_reset"}`
+  );
 }
 
 export async function logoutUser() {

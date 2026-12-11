@@ -195,7 +195,9 @@ async function resolveOAuthUser(
     return { kind: "email_unverified" };
   }
 
-  const link = { provider, providerAccountId: profile.providerAccountId };
+  // Takeover and new-account links were never approved from the inbox of an
+  // account that existed before, so a later password reset removes them.
+  const link = { provider, providerAccountId: profile.providerAccountId, inboxConfirmed: false };
   const existing = await prisma.user.findUnique({
     where: { email: profile.email },
     select: { id: true, emailVerified: true },
@@ -407,13 +409,25 @@ export async function confirmOAuthLink(
     });
 
     if (current) {
-      return current.userId === record.userId
-        ? { status: "linked", provider }
-        : { status: "linked_elsewhere", provider };
+      if (current.userId !== record.userId) return { status: "linked_elsewhere", provider };
+      // Already linked to this user (a link made before inboxConfirmed existed,
+      // or a concurrent confirm): the owner has now approved it from the inbox.
+      await tx.oAuthAccount.update({
+        where: {
+          provider_providerAccountId: { provider, providerAccountId: record.providerAccountId },
+        },
+        data: { inboxConfirmed: true },
+      });
+      return { status: "linked", provider };
     }
 
     await tx.oAuthAccount.create({
-      data: { userId: record.userId, provider, providerAccountId: record.providerAccountId },
+      data: {
+        userId: record.userId,
+        provider,
+        providerAccountId: record.providerAccountId,
+        inboxConfirmed: true,
+      },
     });
     return { status: "linked", provider };
   });

@@ -40,6 +40,10 @@ model OAuthAccount {
   userId            Int
   provider          String
   providerAccountId String
+  // True only when the account's owner approved the link from their inbox
+  // (OAuthLinkRequest). Links made by taking over an unverified account or by
+  // creating a new one are false, and a password reset removes them.
+  inboxConfirmed    Boolean  @default(false)
   createdAt         DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

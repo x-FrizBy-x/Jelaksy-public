@@ -21,6 +21,8 @@ const errorMessages: Record<string, string> = {
 
 const noticeMessages: Record<string, string> = {
 	password_reset: "Your password was changed. Log in with your new password.",
+	password_reset_unlinked:
+		"Your password was changed. Google or GitHub sign-ins you hadn't confirmed by email were removed. Log in with your new password; signing in with Google or GitHub again emails you a link to add it back.",
 	account_deleted: "Your account and all its projects were deleted.",
 	oauth_link_sent: "This email already has a Jelaksy account. We sent it a link to confirm adding this sign-in method. Open the link, then sign in again.",
 	oauth_linked_google: "Google is now connected to your account. Sign in with Google below.",
