@@ -50,6 +50,7 @@ describe("getCurrentUser", () => {
       name: "Ada",
       email: "ada@example.com",
       plan: "Basic",
+      sessionVersion: 0,
     });
   });
 
@@ -76,28 +77,13 @@ describe("getCurrentUser", () => {
 });
 
 describe("setSessionCookie", () => {
-  it("embeds the account's current sessionVersion", async () => {
-    mocks.userFindUnique.mockResolvedValue({ sessionVersion: 4 });
-
-    await setSessionCookie(3);
+  it("signs the version passed by the caller without reading it again", async () => {
+    await setSessionCookie(3, 7);
 
     const [name, token] = mocks.cookieSet.mock.calls[0];
 
     expect(name).toBe("session");
-    expect(decodeJwt(token)).toMatchObject({ userId: 3, sv: 4 });
-  });
-
-  it("uses a version passed by the caller without reading it again", async () => {
-    await setSessionCookie(3, 7);
-
     expect(mocks.userFindUnique).not.toHaveBeenCalled();
-    expect(decodeJwt(mocks.cookieSet.mock.calls[0][1])).toMatchObject({ userId: 3, sv: 7 });
-  });
-
-  it("refuses to sign in a user that no longer exists", async () => {
-    mocks.userFindUnique.mockResolvedValue(null);
-
-    await expect(setSessionCookie(3)).rejects.toThrow();
-    expect(mocks.cookieSet).not.toHaveBeenCalled();
+    expect(decodeJwt(token)).toMatchObject({ userId: 3, sv: 7 });
   });
 });

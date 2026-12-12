@@ -159,13 +159,13 @@ describe("OAuth callback route", () => {
   it("signs the user in on success", async () => {
     storedCookies("state-1", "verifier-1");
     mocks.fetchOAuthProfile.mockResolvedValue({ providerAccountId: "1" });
-    mocks.findOrCreateOAuthUser.mockResolvedValue({ kind: "signed_in", userId: 9 });
+    mocks.findOrCreateOAuthUser.mockResolvedValue({ kind: "signed_in", userId: 9, sessionVersion: 3 });
 
     await expect(callback(callbackRequest("code=c&state=state-1"), ctx("google"))).rejects.toThrow(
       "REDIRECT:/platform"
     );
     expect(mocks.fetchOAuthProfile).toHaveBeenCalledWith("google", "c", "verifier-1");
-    expect(mocks.setSessionCookie).toHaveBeenCalledWith(9);
+    expect(mocks.setSessionCookie).toHaveBeenCalledWith(9, 3);
     expect(mocks.after).not.toHaveBeenCalled();
   });
 

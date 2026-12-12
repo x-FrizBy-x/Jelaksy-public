@@ -32,17 +32,20 @@ export async function updateName(
 }
 
 // Bumping sessionVersion invalidates every session, this one included; the
-// fresh cookie keeps the current browser signed in.
+// fresh cookie keeps the current browser signed in. The bump only applies if
+// this session's version is still current: a password reset committing after
+// getCurrentUser() must not be undone by handing this session a fresh cookie.
 export async function signOutOtherSessions(): Promise<SettingsState> {
   const user = await getCurrentUser();
   if (!user) redirect("/authorization");
 
-  const { sessionVersion } = await prisma.user.update({
-    where: { id: user.id },
+  const { count } = await prisma.user.updateMany({
+    where: { id: user.id, sessionVersion: user.sessionVersion },
     data: { sessionVersion: { increment: 1 } },
-    select: { sessionVersion: true },
   });
-  await setSessionCookie(user.id, sessionVersion);
+  if (count === 0) redirect("/authorization");
+
+  await setSessionCookie(user.id, user.sessionVersion + 1);
   return { message: "Signed out of every other device." };
 }
 
@@ -69,9 +72,18 @@ export async function unlinkProvider(
 
     const account = await tx.user.findUnique({
       where: { id: user.id },
-      select: { passwordHash: true, oauthAccounts: { select: { provider: true } } },
+      select: {
+        passwordHash: true,
+        sessionVersion: true,
+        oauthAccounts: { select: { provider: true } },
+      },
     });
-    if (!account || !account.oauthAccounts.some((a) => a.provider === provider)) {
+    // Checked under the lock: a reset that committed after getCurrentUser()
+    // revoked this session, which must not get a fresh cookie below.
+    if (!account || account.sessionVersion !== user.sessionVersion) {
+      return "signed_out" as const;
+    }
+    if (!account.oauthAccounts.some((a) => a.provider === provider)) {
       return "not_linked" as const;
     }
     // Every row for this provider goes, so count only the other providers.
@@ -90,6 +102,7 @@ export async function unlinkProvider(
     return sessionVersion;
   });
 
+  if (result === "signed_out") redirect("/authorization");
   if (result === "not_linked") {
     return { error: `${label} isn't connected to your account.` };
   }

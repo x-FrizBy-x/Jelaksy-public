@@ -145,7 +145,8 @@ export const LINK_BROWSER_COOKIE =
   process.env.NODE_ENV === "production" ? "__Host-oauth_link_browser" : "oauth_link_browser";
 
 export type OAuthResolution =
-  | { kind: "signed_in"; userId: number }
+  // sessionVersion is read together with the link, for setSessionCookie.
+  | { kind: "signed_in"; userId: number; sessionVersion: number }
   // The email belongs to an account its owner verified: nothing is linked
   // until they confirm from that inbox (requestOAuthLink).
   | { kind: "confirm_link"; userId: number; email: string }
@@ -180,15 +181,19 @@ async function resolveOAuthUser(
   provider: OAuthProvider,
   profile: OAuthProfile
 ): Promise<OAuthResolution> {
-  const linked = await prisma.oAuthAccount.findUnique({
+  // One statement reads the link and sessionVersion from the same snapshot. A
+  // password reset removes unconfirmed links and bumps sessionVersion in one
+  // transaction, so this sees either the link with the old version (the reset
+  // then ends the session) or no link at all.
+  const linked = await prisma.user.findFirst({
     where: {
-      provider_providerAccountId: { provider, providerAccountId: profile.providerAccountId },
+      oauthAccounts: { some: { provider, providerAccountId: profile.providerAccountId } },
     },
-    select: { userId: true },
+    select: { id: true, sessionVersion: true },
   });
 
   if (linked) {
-    return { kind: "signed_in", userId: linked.userId };
+    return { kind: "signed_in", userId: linked.id, sessionVersion: linked.sessionVersion };
   }
 
   if (!profile.email || !profile.emailVerified) {
@@ -219,15 +224,22 @@ async function resolveOAuthUser(
         where: { id: existing.id, emailVerified: null },
         data: { emailVerified: new Date(), passwordHash: null, sessionVersion: { increment: 1 } },
       });
-      if (takeover.count === 0) return false;
+      if (takeover.count === 0) return null;
 
       await tx.oAuthAccount.create({ data: { userId: existing.id, ...link } });
       await tx.emailVerificationToken.deleteMany({ where: { userId: existing.id } });
       await tx.passwordResetToken.deleteMany({ where: { userId: existing.id } });
-      return true;
+      // The update above holds the row lock, so this is the version it set.
+      const { sessionVersion } = await tx.user.findUniqueOrThrow({
+        where: { id: existing.id },
+        select: { sessionVersion: true },
+      });
+      return sessionVersion;
     });
 
-    return tookOver ? { kind: "signed_in", userId: existing.id } : confirm;
+    return tookOver === null
+      ? confirm
+      : { kind: "signed_in", userId: existing.id, sessionVersion: tookOver };
   }
 
   const created = await prisma.user.create({
@@ -237,10 +249,10 @@ async function resolveOAuthUser(
       emailVerified: new Date(),
       oauthAccounts: { create: link },
     },
-    select: { id: true },
+    select: { id: true, sessionVersion: true },
   });
 
-  return { kind: "signed_in", userId: created.id };
+  return { kind: "signed_in", userId: created.id, sessionVersion: created.sessionVersion };
 }
 
 // Emails the owner a single-use link to confirm adding this provider account.
