@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   accountCreate: vi.fn(),
   accountUpdate: vi.fn(),
   userFind: vi.fn(),
+  linkedUserFind: vi.fn(),
+  userFindOrThrow: vi.fn(),
   userCreate: vi.fn(),
   userUpdateMany: vi.fn(),
   transaction: vi.fn(),
@@ -55,6 +57,8 @@ vi.mock("@/lib/prisma", () => {
     },
     user: {
       findUnique: mocks.userFind,
+      findFirst: mocks.linkedUserFind,
+      findUniqueOrThrow: mocks.userFindOrThrow,
       create: mocks.userCreate,
       updateMany: mocks.userUpdateMany,
     },
@@ -89,7 +93,10 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
     fn((await import("@/lib/prisma")).prisma)
   );
+  mocks.linkedUserFind.mockResolvedValue(null);
   mocks.userUpdateMany.mockResolvedValue({ count: 1 });
+  // The version the takeover's increment left.
+  mocks.userFindOrThrow.mockResolvedValue({ sessionVersion: 2 });
   // The locked user row exists.
   mocks.queryRaw.mockResolvedValue([{ "?column?": 1 }]);
   mocks.requestDeleteMany.mockResolvedValue({ count: 1 });
@@ -106,10 +113,28 @@ describe("isOAuthProvider", () => {
 
 describe("findOrCreateOAuthUser", () => {
   it("signs in through an existing link without touching accounts", async () => {
-    mocks.accountFind.mockResolvedValue({ userId: 3 });
+    mocks.linkedUserFind.mockResolvedValue({ id: 3, sessionVersion: 6 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 3 });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "signed_in",
+      userId: 3,
+      sessionVersion: 6,
+    });
     expect(mocks.userFind).not.toHaveBeenCalled();
+  });
+
+  it("reads the link and sessionVersion in one statement", async () => {
+    // A reset removing the link and bumping the version can't fall between
+    // two reads.
+    mocks.linkedUserFind.mockResolvedValue({ id: 3, sessionVersion: 6 });
+
+    await findOrCreateOAuthUser("google", profile);
+
+    expect(mocks.linkedUserFind).toHaveBeenCalledWith({
+      where: { oauthAccounts: { some: { provider: "google", providerAccountId: "g-1" } } },
+      select: { id: true, sessionVersion: true },
+    });
+    expect(mocks.accountFind).not.toHaveBeenCalled();
   });
 
   it("refuses a new login when the provider email is not verified", async () => {
@@ -121,9 +146,13 @@ describe("findOrCreateOAuthUser", () => {
 
   it("creates a verified account with no password for a new email", async () => {
     mocks.userFind.mockResolvedValue(null);
-    mocks.userCreate.mockResolvedValue({ id: 9 });
+    mocks.userCreate.mockResolvedValue({ id: 9, sessionVersion: 0 });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 9 });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "signed_in",
+      userId: 9,
+      sessionVersion: 0,
+    });
 
     const { data } = mocks.userCreate.mock.calls[0][0];
 
@@ -155,7 +184,15 @@ describe("findOrCreateOAuthUser", () => {
   it("takes over an unverified password account, dropping its password and links", async () => {
     mocks.userFind.mockResolvedValue({ id: 5, emailVerified: null });
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 5 });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "signed_in",
+      userId: 5,
+      sessionVersion: 2,
+    });
+    // Read after the increment, inside the transaction that holds the row.
+    expect(mocks.userFindOrThrow.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mocks.userUpdateMany.mock.invocationCallOrder[0]
+    );
 
     const { where, data } = mocks.userUpdateMany.mock.calls[0][0];
 
@@ -200,11 +237,17 @@ describe("findOrCreateOAuthUser", () => {
 
   it("signs in through the link a parallel callback just created", async () => {
     // First pass: no link, no user; the create loses the race.
-    mocks.accountFind.mockResolvedValueOnce(null).mockResolvedValueOnce({ userId: 7 });
+    mocks.linkedUserFind
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 7, sessionVersion: 0 });
     mocks.userFind.mockResolvedValue(null);
     mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 7 });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "signed_in",
+      userId: 7,
+      sessionVersion: 0,
+    });
     expect(mocks.userCreate).toHaveBeenCalledTimes(1);
   });
 
@@ -214,7 +257,11 @@ describe("findOrCreateOAuthUser", () => {
       .mockResolvedValueOnce({ id: 8, emailVerified: null });
     mocks.userCreate.mockRejectedValue(new mocks.KnownRequestError("P2002"));
 
-    expect(await findOrCreateOAuthUser("google", profile)).toEqual({ kind: "signed_in", userId: 8 });
+    expect(await findOrCreateOAuthUser("google", profile)).toEqual({
+      kind: "signed_in",
+      userId: 8,
+      sessionVersion: 2,
+    });
     expect(mocks.userUpdateMany.mock.calls[0][0].where).toEqual({ id: 8, emailVerified: null });
   });
 

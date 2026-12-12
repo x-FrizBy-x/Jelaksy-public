@@ -17,23 +17,10 @@ export async function createSession(userId: number, sessionVersion: number) {
 }
 
 // Pass the sessionVersion read together with the credential check (the login
-// row, or the transaction that set the password). Reading it again here would
-// let a login that raced a password reset sign its session with the new
-// version. Only callers with no password involved (OAuth) may omit it.
-export async function setSessionCookie(userId: number, sessionVersion?: number) {
-  if (sessionVersion === undefined) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { sessionVersion: true },
-    });
-
-    if (!user) {
-      throw new Error(`Cannot sign in: user ${userId} does not exist.`);
-    }
-
-    sessionVersion = user.sessionVersion;
-  }
-
+// row, the transaction that set the password, or the statement that found the
+// OAuth link). Reading it again here would let a sign-in that raced a password
+// reset sign its session with the new version.
+export async function setSessionCookie(userId: number, sessionVersion: number) {
   const session = await createSession(userId, sessionVersion);
   const cookieStore = await cookies();
 
@@ -97,5 +84,13 @@ export const getCurrentUser = cache(async () => {
     return null;
   }
 
-  return { id: user.id, name: user.name, email: user.email, plan: user.plan };
+  // sessionVersion lets actions that bump it check, under the row lock, that
+  // this session wasn't revoked in the meantime.
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    plan: user.plan,
+    sessionVersion: user.sessionVersion,
+  };
 });

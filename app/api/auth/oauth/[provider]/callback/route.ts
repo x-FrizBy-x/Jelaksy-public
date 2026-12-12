@@ -89,7 +89,7 @@ export async function GET(
     redirect("/authorization?notice=oauth_link_sent");
   }
 
-  await setSessionCookie(resolution.userId);
+  await setSessionCookie(resolution.userId, resolution.sessionVersion);
 
   redirect("/platform");
 }

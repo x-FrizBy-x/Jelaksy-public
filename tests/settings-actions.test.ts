@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   setSessionCookie: vi.fn(),
   userUpdate: vi.fn(),
+  userUpdateMany: vi.fn(),
   userDelete: vi.fn(),
   cookieDelete: vi.fn(),
   revalidatePath: vi.fn(),
@@ -30,7 +31,11 @@ vi.mock("@/lib/session", () => ({
 }));
 vi.mock("@/lib/prisma", () => {
   const prisma = {
-    user: { update: mocks.userUpdate, delete: mocks.userDelete, findUnique: mocks.userFindUnique },
+    user: {
+      update: mocks.userUpdate,
+      updateMany: mocks.userUpdateMany,
+      delete: mocks.userDelete, findUnique: mocks.userFindUnique,
+    },
     oAuthAccount: { deleteMany: mocks.oauthDeleteMany },
     oAuthLinkRequest: { deleteMany: mocks.linkRequestDeleteMany },
     chatUsage: { aggregate: mocks.aggregate },
@@ -49,7 +54,13 @@ import {
 } from "@/app/platform/settings/actions";
 import { CHAT_MAX_REQUESTS, CHAT_TOKEN_BUDGET, getChatUsage } from "@/lib/rate-limit";
 
-const user = { id: 7, name: "Ada", email: "Ada@Example.com", plan: "Basic" as const };
+const user = {
+  id: 7,
+  name: "Ada",
+  email: "Ada@Example.com",
+  plan: "Basic" as const,
+  sessionVersion: 3,
+};
 
 function form(fields: Record<string, string>) {
   const data = new FormData();
@@ -86,23 +97,30 @@ describe("updateName", () => {
 
 describe("signOutOtherSessions", () => {
   it("bumps sessionVersion and re-issues this browser's cookie with the new version", async () => {
-    mocks.userUpdate.mockResolvedValue({ sessionVersion: 4 });
+    mocks.userUpdateMany.mockResolvedValue({ count: 1 });
 
     const result = await signOutOtherSessions();
 
-    expect(mocks.userUpdate).toHaveBeenCalledWith({
-      where: { id: 7 },
+    // Only while this session's version is still current.
+    expect(mocks.userUpdateMany).toHaveBeenCalledWith({
+      where: { id: 7, sessionVersion: 3 },
       data: { sessionVersion: { increment: 1 } },
-      select: { sessionVersion: true },
     });
     expect(mocks.setSessionCookie).toHaveBeenCalledWith(7, 4);
     expect(result.message).toBeDefined();
   });
 
+  it("signs out instead of re-issuing a cookie if a reset revoked the session meanwhile", async () => {
+    mocks.userUpdateMany.mockResolvedValue({ count: 0 });
+
+    await expect(signOutOtherSessions()).rejects.toThrow("REDIRECT:/authorization");
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
+  });
+
   it("redirects a signed-out caller without touching sessions", async () => {
     mocks.getCurrentUser.mockResolvedValue(null);
     await expect(signOutOtherSessions()).rejects.toThrow("REDIRECT:/authorization");
-    expect(mocks.userUpdate).not.toHaveBeenCalled();
+    expect(mocks.userUpdateMany).not.toHaveBeenCalled();
     expect(mocks.setSessionCookie).not.toHaveBeenCalled();
   });
 });
@@ -111,6 +129,7 @@ describe("unlinkProvider", () => {
   const accountWith = (passwordHash: string | null, ...providers: string[]) =>
     mocks.userFindUnique.mockResolvedValue({
       passwordHash,
+      sessionVersion: 3,
       oauthAccounts: providers.map((provider) => ({ provider })),
     });
 
@@ -135,6 +154,23 @@ describe("unlinkProvider", () => {
       select: { sessionVersion: true },
     });
     expect(mocks.setSessionCookie).toHaveBeenCalledWith(7, 4);
+  });
+
+  it("signs out instead of unlinking if a reset revoked the session meanwhile", async () => {
+    accountWith("hash", "google");
+    // The version a reset left, read under the row lock.
+    mocks.userFindUnique.mockResolvedValue({
+      passwordHash: "hash",
+      sessionVersion: 4,
+      oauthAccounts: [{ provider: "google" }],
+    });
+
+    await expect(unlinkProvider({}, form({ provider: "google" }))).rejects.toThrow(
+      "REDIRECT:/authorization"
+    );
+    expect(mocks.oauthDeleteMany).not.toHaveBeenCalled();
+    expect(mocks.userUpdate).not.toHaveBeenCalled();
+    expect(mocks.setSessionCookie).not.toHaveBeenCalled();
   });
 
   it("locks the user row before reading the sign-in methods", async () => {
