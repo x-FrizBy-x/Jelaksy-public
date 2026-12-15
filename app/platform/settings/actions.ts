@@ -128,7 +128,13 @@ export async function deleteAccount(
   }
 
   // Projects, chat usage, OAuth links and tokens cascade (prisma/schema.prisma).
-  await prisma.user.delete({ where: { id: user.id } });
+  // The delete only applies if this session's version is still current: a
+  // password reset committing after getCurrentUser() revoked this session,
+  // which must not get to delete the account.
+  const { count } = await prisma.user.deleteMany({
+    where: { id: user.id, sessionVersion: user.sessionVersion },
+  });
   (await cookies()).delete("session");
+  if (count === 0) redirect("/authorization");
   redirect("/authorization?notice=account_deleted");
 }
