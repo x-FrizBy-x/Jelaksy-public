@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   setSessionCookie: vi.fn(),
   userUpdate: vi.fn(),
   userUpdateMany: vi.fn(),
-  userDelete: vi.fn(),
+  userDeleteMany: vi.fn(),
   cookieDelete: vi.fn(),
   revalidatePath: vi.fn(),
   aggregate: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock("@/lib/prisma", () => {
     user: {
       update: mocks.userUpdate,
       updateMany: mocks.userUpdateMany,
-      delete: mocks.userDelete, findUnique: mocks.userFindUnique,
+      deleteMany: mocks.userDeleteMany, findUnique: mocks.userFindUnique,
     },
     oAuthAccount: { deleteMany: mocks.oauthDeleteMany },
     oAuthLinkRequest: { deleteMany: mocks.linkRequestDeleteMany },
@@ -71,6 +71,7 @@ function form(fields: Record<string, string>) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentUser.mockResolvedValue(user);
+  mocks.userDeleteMany.mockResolvedValue({ count: 1 });
 });
 
 describe("updateName", () => {
@@ -247,26 +248,33 @@ describe("deleteAccount", () => {
     await expect(deleteAccount({}, form({ confirm: "  ada@example.COM " }))).rejects.toThrow(
       "REDIRECT:/authorization?notice=account_deleted"
     );
-    expect(mocks.userDelete).toHaveBeenCalledWith({ where: { id: 7 } });
+    expect(mocks.userDeleteMany).toHaveBeenCalledWith({ where: { id: 7, sessionVersion: 3 } });
     expect(mocks.cookieDelete).toHaveBeenCalledWith("session");
   });
 
   it("refuses when the confirmation does not match", async () => {
     const result = await deleteAccount({}, form({ confirm: "someone@else.com" }));
     expect(result.error).toBeDefined();
-    expect(mocks.userDelete).not.toHaveBeenCalled();
+    expect(mocks.userDeleteMany).not.toHaveBeenCalled();
     expect(mocks.cookieDelete).not.toHaveBeenCalled();
   });
 
   it("refuses when the confirmation is missing", async () => {
     expect((await deleteAccount({}, new FormData())).error).toBeDefined();
-    expect(mocks.userDelete).not.toHaveBeenCalled();
+    expect(mocks.userDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("signs out without deleting when a reset revoked the session after it was read", async () => {
+    mocks.userDeleteMany.mockResolvedValue({ count: 0 });
+    await expect(deleteAccount({}, form({ confirm: user.email }))).rejects.toThrow(/^REDIRECT:\/authorization$/);
+    expect(mocks.userDeleteMany).toHaveBeenCalledWith({ where: { id: 7, sessionVersion: 3 } });
+    expect(mocks.cookieDelete).toHaveBeenCalledWith("session");
   });
 
   it("redirects a signed-out caller without deleting anything", async () => {
     mocks.getCurrentUser.mockResolvedValue(null);
     await expect(deleteAccount({}, form({ confirm: user.email }))).rejects.toThrow("REDIRECT:/authorization");
-    expect(mocks.userDelete).not.toHaveBeenCalled();
+    expect(mocks.userDeleteMany).not.toHaveBeenCalled();
   });
 });
 
