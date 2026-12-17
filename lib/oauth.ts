@@ -137,6 +137,11 @@ export const LINK_REQUEST_COOLDOWN_MS = 90 * 1000;
 // Pending requests from different provider accounts per user, so several
 // accounts holding a stale email can't flood the inbox.
 export const MAX_PENDING_LINK_REQUESTS = 3;
+// Link emails per user in any rolling 24 hours, across all provider accounts.
+// Replaced requests stay (expired) until they are this old so they still
+// count; clearing a user's requests (password set, provider removed) resets it.
+export const LINK_REQUEST_DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const MAX_LINK_REQUESTS_PER_DAY = 10;
 // Ties a confirmation to the browser that signed in (see OAuthLinkRequest).
 // Path "/" so the callback can read and reuse it; in production the __Host-
 // prefix (Secure, path "/", no Domain) stops a sibling subdomain from planting
@@ -257,7 +262,8 @@ async function resolveOAuthUser(
 
 // Emails the owner a single-use link to confirm adding this provider account.
 // Per provider account, at most one per cooldown and a new one voids the older;
-// other accounts' requests are left alone, so a stranger's sign-in can neither
+// per user, at most MAX_LINK_REQUESTS_PER_DAY; other accounts' requests are
+// left alone, so a stranger's sign-in can neither
 // block nor replace the owner's own. browserHash is the SHA-256 of the cookie
 // the callback set on the browser that signed in.
 export async function requestOAuthLink(
@@ -280,6 +286,12 @@ export async function requestOAuthLink(
     });
     if (recent) return false;
 
+    const dayStart = new Date(Date.now() - LINK_REQUEST_DAILY_WINDOW_MS);
+    const sentToday = await tx.oAuthLinkRequest.count({
+      where: { userId: user.userId, createdAt: { gt: dayStart } },
+    });
+    if (sentToday >= MAX_LINK_REQUESTS_PER_DAY) return false;
+
     const othersPending = await tx.oAuthLinkRequest.count({
       where: {
         userId: user.userId,
@@ -289,9 +301,16 @@ export async function requestOAuthLink(
     });
     if (othersPending >= MAX_PENDING_LINK_REQUESTS) return false;
 
-    // This account's older request, and any expired ones, go.
+    // This account's older request stops working but stays, so it still
+    // counts toward the daily cap; rows past the daily window go.
+    const now = new Date();
+    await tx.oAuthLinkRequest.updateMany({
+      where: { ...thisAccount, expiresAt: { gt: now } },
+      // Strictly in the past: the confirm checks treat expiresAt == now as live.
+      data: { expiresAt: new Date(now.getTime() - 1) },
+    });
     await tx.oAuthLinkRequest.deleteMany({
-      where: { OR: [thisAccount, { userId: user.userId, expiresAt: { lte: new Date() } }] },
+      where: { userId: user.userId, createdAt: { lte: dayStart } },
     });
     await tx.oAuthLinkRequest.create({
       data: {

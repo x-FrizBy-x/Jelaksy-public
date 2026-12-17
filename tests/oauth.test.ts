@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   requestCount: vi.fn(),
   requestFindUnique: vi.fn(),
   requestDeleteMany: vi.fn(),
+  requestUpdateMany: vi.fn(),
   requestCreate: vi.fn(),
   sendEmail: vi.fn(),
 }));
@@ -53,6 +54,7 @@ vi.mock("@/lib/prisma", () => {
       count: mocks.requestCount,
       findUnique: mocks.requestFindUnique,
       deleteMany: mocks.requestDeleteMany,
+      updateMany: mocks.requestUpdateMany,
       create: mocks.requestCreate,
     },
     user: {
@@ -67,7 +69,9 @@ vi.mock("@/lib/prisma", () => {
 });
 
 import {
+  LINK_REQUEST_DAILY_WINDOW_MS,
   LINK_REQUEST_TTL_MS,
+  MAX_LINK_REQUESTS_PER_DAY,
   MAX_PENDING_LINK_REQUESTS,
   confirmOAuthLink,
   findOAuthLinkTarget,
@@ -100,6 +104,7 @@ beforeEach(() => {
   // The locked user row exists.
   mocks.queryRaw.mockResolvedValue([{ "?column?": 1 }]);
   mocks.requestDeleteMany.mockResolvedValue({ count: 1 });
+  mocks.requestUpdateMany.mockResolvedValue({ count: 0 });
   mocks.requestCount.mockResolvedValue(0);
 });
 
@@ -315,10 +320,33 @@ describe("requestOAuthLink", () => {
   it("voids and rate-limits only this provider account's older requests", async () => {
     await requestOAuthLink("github", account, owner, "browser-hash");
 
-    expect(mocks.requestDeleteMany).toHaveBeenCalledWith({
-      where: { OR: [thisAccount, { userId: 4, expiresAt: { lte: expect.any(Date) } }] },
-    });
+    const { where, data } = mocks.requestUpdateMany.mock.calls[0][0];
+    expect(where).toMatchObject({ ...thisAccount, expiresAt: { gt: expect.any(Date) } });
+    expect(data.expiresAt.getTime()).toBeLessThan(Date.now());
     expect(mocks.requestFindFirst.mock.calls[0][0].where).toMatchObject(thisAccount);
+  });
+
+  it("keeps replaced requests for the daily count and deletes only rows older than a day", async () => {
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    expect(mocks.requestDeleteMany).toHaveBeenCalledTimes(1);
+    const { where } = mocks.requestDeleteMany.mock.calls[0][0];
+    expect(where.userId).toBe(4);
+    expect(Date.now() - where.createdAt.lte.getTime()).toBeGreaterThanOrEqual(LINK_REQUEST_DAILY_WINDOW_MS);
+  });
+
+  it("sends nothing once the user has had the daily maximum", async () => {
+    mocks.requestCount.mockImplementation(({ where }) =>
+      Promise.resolve(where.NOT ? 0 : MAX_LINK_REQUESTS_PER_DAY)
+    );
+
+    await requestOAuthLink("github", account, owner, "browser-hash");
+
+    const daily = mocks.requestCount.mock.calls.find(([arg]) => !arg.where.NOT)![0].where;
+    expect(daily.userId).toBe(4);
+    expect(Date.now() - daily.createdAt.gt.getTime()).toBeGreaterThanOrEqual(LINK_REQUEST_DAILY_WINDOW_MS);
+    expect(mocks.requestCreate).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
   });
 
   it("locks the user row (NO KEY UPDATE) before the checks", async () => {
@@ -346,7 +374,7 @@ describe("requestOAuthLink", () => {
 
     await requestOAuthLink("github", account, owner, "browser-hash");
 
-    expect(mocks.requestCount.mock.calls[0][0].where.NOT).toEqual({
+    expect(mocks.requestCount.mock.calls.find(([arg]) => arg.where.NOT)![0].where.NOT).toEqual({
       provider: "github",
       providerAccountId: "gh-1",
     });
