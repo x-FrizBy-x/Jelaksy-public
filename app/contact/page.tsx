@@ -20,7 +20,7 @@ export default function Page() {
         </a>
         <a
           className="contact-link-card"
-          href="https://www.linkedin.com/in/oleksandr-gordieiev-swe17"
+          href="https://www.linkedin.com/in/oleksandr-gordieiev-swe17/"
           target="_blank"
           rel="noreferrer"
         >
@@ -29,10 +29,6 @@ export default function Page() {
           <small>Connect with me on LinkedIn</small>
         </a>
       </div>
-      <p className="contact-note">
-        These are profile-link placeholders. Update the URLs in{" "}
-        <code>app/contact/page.tsx</code> before sharing the site.
-      </p>
     </SecondaryPage>
   );
 }

@@ -228,8 +228,6 @@ a { color: inherit; text-decoration: none; }
 .contact-link-card:hover { background: rgba(20, 47, 72, .82); border-color: rgba(142, 220, 255, .45); transform: translateY(-2px); }
 .contact-link-card strong { color: #e1f1fb; font-size: 21px; font-weight: 550; }
 .contact-link-card small { color: #92a5b9; font-size: 11px; }
-.placeholder-page p.contact-note { font-size: 11px; line-height: 1.7; margin: 15px 0 0; }
-.contact-note code { color: #b9dced; }
 .workspace-layout {
   align-items: stretch;
   justify-content: flex-start;
