@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getEnv } from "@/lib/env";
 import { maskEmail, sendEmail } from "@/lib/email";
 import { hashToken, newToken } from "@/lib/email-verification";
-import { applyNewPassword, lockUserRow, lockUserRowShared } from "@/lib/password";
+import { applyNewPassword, lockUserRow } from "@/lib/password";
 
 export const RESET_TTL_MS = 60 * 60 * 1000;
 export const RESET_COOLDOWN_MS = 60 * 1000;
@@ -12,8 +12,9 @@ export async function sendPasswordResetEmail(user: { id: number; email: string; 
   const token = newToken();
 
   const stored = await prisma.$transaction(async (tx) => {
-    // User row before token rows (see lockUserRowShared).
-    if (!(await lockUserRowShared(tx, user.id))) return false;
+    // User row before token rows, and one send at a time per user, so a
+    // parallel send can't leave two live links (see lockUserRow).
+    if (!(await lockUserRow(tx, user.id))) return false;
 
     await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
     await tx.passwordResetToken.create({

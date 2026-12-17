@@ -62,11 +62,11 @@ describe("sendPasswordResetEmail", () => {
     expect(data.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(RESET_TTL_MS);
   });
 
-  it("takes KEY SHARE on the user row before replacing tokens, the order account deletion uses", async () => {
+  it("locks the user row (NO KEY UPDATE) before replacing tokens, so parallel sends run one at a time", async () => {
     await sendPasswordResetEmail(user);
 
     const [sql, userId] = db.$queryRaw.mock.calls[0];
-    expect(sql.join("?")).toContain("FOR KEY SHARE");
+    expect(sql.join("?")).toContain("FOR NO KEY UPDATE");
     expect(userId).toBe(7);
     expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       db.passwordResetToken.deleteMany.mock.invocationCallOrder[0]
