@@ -33,26 +33,16 @@ export const PasswordFieldsSchema = z
 
 export const hashPassword = (password: string) => bcrypt.hash(password, BCRYPT_COST);
 
-// Locks the user's row until the transaction ends. Flows that change a user
-// together with their tokens take this lock before touching any token row, the
-// same order the OAuth takeover uses (user row, then tokens), so two of them
-// running at once wait for each other instead of deadlocking.
+// Locks the user's row until the transaction ends. Every flow that changes a
+// user's token rows (the send-link functions, the token consumers, the OAuth
+// takeover) takes this lock first, so they run one at a time per user, always
+// in the order user row, then tokens, the same order account deletion uses
+// (User FOR UPDATE, then the cascade), and none of them can deadlock.
 // Keep it NO KEY UPDATE, not FOR UPDATE: inserting a token takes KEY SHARE on
-// the user row for the foreign key, which FOR UPDATE would block, so the
-// send-link functions (token rows, then that check) could deadlock against it.
+// the user row for the foreign key, which FOR UPDATE would block.
 // False when the user no longer exists.
 export async function lockUserRow(tx: Prisma.TransactionClient, userId: number) {
   const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
-  return rows.length > 0;
-}
-
-// For the send-link functions, which replace a user's token rows: take the
-// KEY SHARE the token insert's foreign key would take anyway, but before the
-// token rows, so the order matches account deletion (User FOR UPDATE, then the
-// cascade) and the two can't deadlock. It doesn't conflict with lockUserRow.
-// False when the user no longer exists.
-export async function lockUserRowShared(tx: Prisma.TransactionClient, userId: number) {
-  const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR KEY SHARE`;
   return rows.length > 0;
 }
 
