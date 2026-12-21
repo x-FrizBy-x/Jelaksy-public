@@ -12,6 +12,7 @@ import {
   type ProjectChatMessage,
   type ProjectRoadmap,
 } from "@/lib/project-planning";
+import { CHAT_DISABLED_MESSAGE } from "@/lib/chat-config";
 import styles from "./ProjectChat.module.css";
 
 type Project = {
@@ -24,10 +25,12 @@ export default function ProjectChat({
   project,
   initialRoadmap,
   initialMessages,
+  chatEnabled,
 }: {
   project: Project;
   initialRoadmap: ProjectRoadmap | null;
   initialMessages: ProjectChatMessage[];
+  chatEnabled: boolean;
 }) {
   const [messages, setMessages] = useState(initialMessages);
   const [roadmap, setRoadmap] = useState(
@@ -218,21 +221,27 @@ export default function ProjectChat({
               <div className={styles.welcomeMessage}>
                 <span className={styles.welcomeGlyph} aria-hidden="true" />
                 <h3>Let&apos;s make a roadmap.</h3>
-                <p>
-                  Tell me what success looks like, or start with a practical
-                  first draft based on your project.
-                </p>
-                <button
-                  className={styles.suggestion}
-                  disabled={sending}
-                  onClick={() =>
-                    void sendMessage(
-                      "Create a practical project roadmap for this idea with milestones and concrete tasks."
-                    )
-                  }
-                >
-                  Create a first-draft roadmap <span>→</span>
-                </button>
+                {chatEnabled ? (
+                  <>
+                    <p>
+                      Tell me what success looks like, or start with a practical
+                      first draft based on your project.
+                    </p>
+                    <button
+                      className={styles.suggestion}
+                      disabled={sending}
+                      onClick={() =>
+                        void sendMessage(
+                          "Create a practical project roadmap for this idea with milestones and concrete tasks."
+                        )
+                      }
+                    >
+                      Create a first-draft roadmap <span>→</span>
+                    </button>
+                  </>
+                ) : (
+                  <p>{CHAT_DISABLED_MESSAGE}</p>
+                )}
               </div>
             ) : (
               <>
@@ -270,36 +279,40 @@ export default function ProjectChat({
           </div>
 
           {error && <p className={styles.error} role="alert">{error}</p>}
-          <form className={styles.composer} onSubmit={handleSubmit}>
-            <textarea
-              aria-label="Message the planning assistant"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                // Enter sends; Shift+Enter inserts a newline. Skip while an IME is composing.
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  if (input.trim() && !sending) {
-                    event.currentTarget.form?.requestSubmit();
+          {chatEnabled ? (
+            <form className={styles.composer} onSubmit={handleSubmit}>
+              <textarea
+                aria-label="Message the planning assistant"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter sends; Shift+Enter inserts a newline. Skip while an IME is composing.
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    if (input.trim() && !sending) {
+                      event.currentTarget.form?.requestSubmit();
+                    }
                   }
-                }
-              }}
-              placeholder="Share an idea, constraint, or next step..."
-              maxLength={4000}
-              rows={3}
-              disabled={sending}
-            />
-            <div className={styles.composerFooter}>
-              <span>Enter to send · Shift+Enter for a new line</span>
-              <button type="submit" disabled={sending || !input.trim()}>
-                {sending ? "Thinking..." : "Send message"} <span>↗</span>
-              </button>
-            </div>
-          </form>
+                }}
+                placeholder="Share an idea, constraint, or next step..."
+                maxLength={4000}
+                rows={3}
+                disabled={sending}
+              />
+              <div className={styles.composerFooter}>
+                <span>Enter to send · Shift+Enter for a new line</span>
+                <button type="submit" disabled={sending || !input.trim()}>
+                  {sending ? "Thinking..." : "Send message"} <span>↗</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className={styles.chatDisabled}>{CHAT_DISABLED_MESSAGE}</p>
+          )}
         </section>
 
         <aside className={styles.roadmapPanel} aria-label="Project roadmap">

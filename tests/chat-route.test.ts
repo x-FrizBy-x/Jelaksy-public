@@ -71,6 +71,7 @@ const modelResult = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.unstubAllEnvs();
   vi.stubEnv("OPENAI_API_KEY", "test-key");
   getCurrentUser.mockResolvedValue({ id: 1, plan: "Pro" });
   findFirst.mockResolvedValue(storedProject);
@@ -92,6 +93,21 @@ describe("POST /api/projects/[id]/chat", () => {
     const response = await POST(request(message), context);
     expect(response.status).toBe(404);
     expect(reserveChatUsage).not.toHaveBeenCalled();
+  });
+
+  it("returns 403 without reserving usage or calling the model when CHAT_ENABLED is false", async () => {
+    vi.stubEnv("CHAT_ENABLED", "false");
+    const response = await POST(request(message), context);
+    expect(response.status).toBe(403);
+    expect(reserveChatUsage).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("keeps chat on when CHAT_ENABLED is any other value", async () => {
+    vi.stubEnv("CHAT_ENABLED", "true");
+    invoke.mockResolvedValue(modelResult);
+    const response = await POST(request(message), context);
+    expect(response.status).toBe(200);
   });
 
   it("rejects an invalid message with 400 before reserving usage", async () => {

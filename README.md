@@ -70,6 +70,7 @@ Use `.env` for local development. For a deployment, set these values in the host
 | `OPENAI_API_KEY` | For AI chat | OpenAI API key, or a non-empty placeholder for an Ollama OpenAI-compatible endpoint |
 | `OPENAI_MODEL` | No | Model name; defaults to `gpt-4o-mini` |
 | `OPENAI_BASE_URL` | No | OpenAI-compatible API base URL; leave unset for OpenAI |
+| `CHAT_ENABLED` | No | Set to `false` to turn off AI chat (e.g. a public demo); roadmaps stay viewable and editable |
 | `APP_URL` | In production | Public base URL (default `http://localhost:3000`); used in verification links and OAuth redirect URIs |
 | `RESEND_API_KEY`, `EMAIL_FROM` | For real email | Resend key and verified sender. If the key is unset, verification links are printed to the server console |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google sign-in | OAuth client; redirect URI `APP_URL/api/auth/oauth/google/callback` |
