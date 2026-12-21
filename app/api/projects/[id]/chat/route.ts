@@ -3,6 +3,7 @@ import { ChatOpenAI } from "@langchain/openai";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getOwnedProject, projectNotFound, requireUser } from "@/lib/api";
+import { CHAT_DISABLED_MESSAGE, isChatEnabled } from "@/lib/chat-config";
 import { prisma } from "@/lib/prisma";
 import { releaseChatUsage, reserveChatUsage, settleChatUsage } from "@/lib/rate-limit";
 import {
@@ -42,6 +43,11 @@ export async function POST(request: Request, { params }: RouteContext) {
 
   if (!project) {
     return projectNotFound();
+  }
+
+  // Checked before the usage reservation, so a disabled chat costs nothing.
+  if (!isChatEnabled()) {
+    return NextResponse.json({ error: CHAT_DISABLED_MESSAGE }, { status: 403 });
   }
 
   if (!process.env.OPENAI_API_KEY) {

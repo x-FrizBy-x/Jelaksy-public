@@ -1124,3 +1124,13 @@
     visibility: hidden;
   }
 }
+
+.chatDisabled {
+  margin: 0 14px 14px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}

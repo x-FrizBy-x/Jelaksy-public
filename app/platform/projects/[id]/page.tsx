@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
 import { getOwnedProject } from "@/lib/api";
+import { isChatEnabled } from "@/lib/chat-config";
 import {
   ProjectChatMessageSchema,
   ProjectRoadmapSchema,
@@ -42,6 +43,7 @@ export default async function ProjectPage({
         }}
         initialRoadmap={roadmapResult.success ? roadmapResult.data : null}
         initialMessages={storedMessages}
+        chatEnabled={isChatEnabled()}
       />
     </div>
   );
