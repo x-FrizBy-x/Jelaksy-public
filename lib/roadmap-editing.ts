@@ -13,7 +13,6 @@ export const MAX_PHASE_DESCRIPTION_LENGTH = 500;
 export const MAX_TASK_TEXT_LENGTH = 300;
 
 const id = z.string().min(1).max(100);
-const direction = z.union([z.literal(-1), z.literal(1)]);
 const phaseTitle = z.string().trim().min(1, "Phase title is required").max(MAX_PHASE_TITLE_LENGTH, `Phase title must be ${MAX_PHASE_TITLE_LENGTH} characters or fewer`);
 const phaseDescription = z.string().trim().max(MAX_PHASE_DESCRIPTION_LENGTH, `Phase description must be ${MAX_PHASE_DESCRIPTION_LENGTH} characters or fewer`);
 const taskText = z.string().trim().min(1, "Task text is required").max(MAX_TASK_TEXT_LENGTH, `Task must be ${MAX_TASK_TEXT_LENGTH} characters or fewer`);
@@ -23,11 +22,13 @@ export const RoadmapEditSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("addPhase"), title: phaseTitle, description: phaseDescription.default("") }).strict(),
   z.object({ type: z.literal("updatePhase"), phaseId: id, title: phaseTitle, description: phaseDescription }).strict(),
   z.object({ type: z.literal("deletePhase"), phaseId: id }).strict(),
-  z.object({ type: z.literal("movePhase"), phaseId: id, direction }).strict(),
+  /** Moves a phase to `toIndex` (clamped to the last place). */
+  z.object({ type: z.literal("movePhase"), phaseId: id, toIndex: z.number().int().min(0).max(MAX_ROADMAP_PHASES - 1) }).strict(),
   z.object({ type: z.literal("addTask"), phaseId: id, text: taskText }).strict(),
   z.object({ type: z.literal("updateTask"), phaseId: id, taskId: id, text: taskText }).strict(),
   z.object({ type: z.literal("deleteTask"), phaseId: id, taskId: id }).strict(),
-  z.object({ type: z.literal("moveTask"), phaseId: id, taskId: id, direction }).strict(),
+  /** Moves a task to `toIndex` within its phase (clamped to the last place). */
+  z.object({ type: z.literal("moveTask"), phaseId: id, taskId: id, toIndex: z.number().int().min(0).max(MAX_PHASE_TASKS - 1) }).strict(),
 ]);
 
 export type RoadmapEdit = z.infer<typeof RoadmapEditSchema>;
@@ -49,11 +50,10 @@ const withTasks = (phase: Phase, tasks: Task[]): Phase => ({
   taskCompletion: tasks.map((t) => t.done),
 });
 
-function move<T>(items: T[], index: number, by: -1 | 1): T[] {
-  const target = index + by;
-  if (target < 0 || target >= items.length) return items;
+function moveTo<T>(items: T[], from: number, to: number): T[] {
   const next = [...items];
-  [next[index], next[target]] = [next[target], next[index]];
+  const [item] = next.splice(from, 1);
+  next.splice(Math.min(to, next.length), 0, item);
   return next;
 }
 
@@ -94,7 +94,7 @@ export function applyRoadmapEdit(
     case "deletePhase":
       return done({ ...current, phases: phases.filter((_, i) => i !== phaseIndex) });
     case "movePhase":
-      return done({ ...current, phases: move(phases, phaseIndex, edit.direction) });
+      return done({ ...current, phases: moveTo(phases, phaseIndex, edit.toIndex) });
     case "addTask": {
       if (phase.tasks.length >= MAX_PHASE_TASKS) {
         return { ok: false, reason: "limit", message: `A phase can have at most ${MAX_PHASE_TASKS} tasks` };
@@ -113,7 +113,7 @@ export function applyRoadmapEdit(
     case "deleteTask":
       return replace(withTasks(phase, tasks.filter((_, i) => i !== taskIndex)));
     case "moveTask":
-      return replace(withTasks(phase, move(tasks, taskIndex, edit.direction)));
+      return replace(withTasks(phase, moveTo(tasks, taskIndex, edit.toIndex)));
   }
 }
 

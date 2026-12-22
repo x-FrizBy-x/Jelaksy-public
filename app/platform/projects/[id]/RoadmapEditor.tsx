@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   MAX_PHASE_DESCRIPTION_LENGTH,
   MAX_PHASE_TITLE_LENGTH,
@@ -8,39 +8,27 @@ import {
   type RoadmapEdit,
 } from "@/lib/roadmap-editing";
 import styles from "./ProjectChat.module.css";
+import { useDragReorder } from "./useDragReorder";
 
 /** Sends one edit; resolves true when it was saved. */
 export type EditRoadmap = (edit: RoadmapEdit) => Promise<boolean>;
 
-type MoveProps = {
-  label: string;
-  isFirst: boolean;
-  isLast: boolean;
-  busy: boolean;
-  onMove: (direction: -1 | 1) => void;
-  onDelete: () => void;
-};
-
-function ItemControls({ label, isFirst, isLast, busy, onMove, onDelete }: MoveProps) {
+function ItemControls({ label, busy, onDelete }: { label: string; busy: boolean; onDelete: () => void }) {
   return (
     <span className={styles.editControls}>
-      <button type="button" disabled={busy || isFirst} onClick={() => onMove(-1)} aria-label={`Move ${label} up`} title="Move up">↑</button>
-      <button type="button" disabled={busy || isLast} onClick={() => onMove(1)} aria-label={`Move ${label} down`} title="Move down">↓</button>
       <button type="button" className={styles.editDelete} disabled={busy} onClick={onDelete} aria-label={`Delete ${label}`} title="Delete">×</button>
     </span>
   );
 }
 
-/** Title and description of one phase, saved together, plus move/delete. */
+/** Title and description of one phase, saved together, plus delete. */
 export function PhaseEditFields({
-  phaseId, number, title, description, isFirst, isLast, busy, onEdit, onDelete,
+  phaseId, number, title, description, busy, onEdit, onDelete,
 }: {
   phaseId: string;
   number: number;
   title: string;
   description: string;
-  isFirst: boolean;
-  isLast: boolean;
   busy: boolean;
   onEdit: EditRoadmap;
   onDelete: () => void;
@@ -68,10 +56,7 @@ export function PhaseEditFields({
         />
         <ItemControls
           label={`phase ${number}`}
-          isFirst={isFirst}
-          isLast={isLast}
           busy={busy}
-          onMove={(direction) => void onEdit({ type: "movePhase", phaseId, direction })}
           onDelete={onDelete}
         />
       </div>
@@ -94,19 +79,76 @@ export function PhaseEditFields({
   );
 }
 
+/**
+ * A phase's tasks in edit mode. Each row's bullet is a drag handle (see
+ * `useDragReorder`); a small "+" under the list adds a task.
+ */
+export function TaskEditList({
+  phaseId, phaseNumber, tasks, taskIds, busy, onEdit,
+}: {
+  phaseId: string;
+  phaseNumber: number;
+  tasks: string[];
+  taskIds: string[];
+  busy: boolean;
+  onEdit: EditRoadmap;
+}) {
+  const { listRef, handleProps, shiftOf, draggingIndex } = useDragReorder<HTMLUListElement>({
+    count: tasks.length,
+    busy,
+    onMove: (from, to) => void onEdit({ type: "moveTask", phaseId, taskId: taskIds[from], toIndex: to }),
+  });
+
+  return (
+    <>
+      <ul ref={listRef} className={`${styles.taskList} ${styles.taskEditList}`}>
+        {tasks.map((task, index) => {
+          const label = `task ${index + 1} in phase ${phaseNumber}`;
+          return (
+            <TaskEditRow
+              key={`${taskIds[index]}\n${task}`}
+              phaseId={phaseId}
+              taskId={taskIds[index]}
+              label={label}
+              text={task}
+              busy={busy}
+              dragging={draggingIndex === index}
+              shift={shiftOf(index)}
+              onEdit={onEdit}
+              handle={
+                <button
+                  type="button"
+                  className={styles.dragHandle}
+                  aria-label={`Reorder ${label}: drag, or press the up and down arrow keys`}
+                  title="Drag to reorder"
+                  {...handleProps(index)}
+                >
+                  <span aria-hidden="true" />
+                </button>
+              }
+            />
+          );
+        })}
+      </ul>
+      <AddTaskRow phaseId={phaseId} phaseNumber={phaseNumber} busy={busy} onEdit={onEdit} />
+    </>
+  );
+}
+
 /** One task's text, saved on Enter or when the field loses focus. */
-export function TaskEditRow({
-  phaseId, taskId, label, text, isFirst, isLast, busy, onEdit, onDelete,
+function TaskEditRow({
+  phaseId, taskId, label, text, busy, dragging, shift, handle, onEdit,
 }: {
   phaseId: string;
   taskId: string;
   label: string;
   text: string;
-  isFirst: boolean;
-  isLast: boolean;
   busy: boolean;
+  dragging: boolean;
+  /** Pixels to shift the row by while a drag is on, or null when none is. */
+  shift: number | null;
+  handle: ReactNode;
   onEdit: EditRoadmap;
-  onDelete: () => void;
 }) {
   const [draft, setDraft] = useState(text);
 
@@ -117,7 +159,11 @@ export function TaskEditRow({
   }
 
   return (
-    <li className={`${styles.taskItem} ${styles.editRow}`}>
+    <li
+      className={`${styles.taskItem} ${styles.editRow} ${shift !== null ? styles.dragShifting : ""} ${dragging ? styles.dragging : ""}`}
+      style={shift ? { transform: `translateY(${shift}px)` } : undefined}
+    >
+      {handle}
       <input
         aria-label={`${label} text`}
         value={draft}
@@ -132,13 +178,66 @@ export function TaskEditRow({
       />
       <ItemControls
         label={label}
-        isFirst={isFirst}
-        isLast={isLast}
         busy={busy}
-        onMove={(direction) => void onEdit({ type: "moveTask", phaseId, taskId, direction })}
-        onDelete={onDelete}
+        onDelete={() => void onEdit({ type: "deleteTask", phaseId, taskId })}
       />
     </li>
+  );
+}
+
+/**
+ * A small "+" in the bullet column. It opens a field: Enter adds the task and
+ * keeps the field open for the next one; Esc, or leaving it empty, closes it.
+ */
+function AddTaskRow({ phaseId, phaseNumber, busy, onEdit }: { phaseId: string; phaseNumber: number; busy: boolean; onEdit: EditRoadmap }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function close() {
+    setOpen(false);
+    setValue("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!value.trim()) return close();
+    if (busy) return;
+    if (await onEdit({ type: "addTask", phaseId, text: value })) setValue("");
+    inputRef.current?.focus();
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className={styles.addTaskButton}
+        disabled={busy}
+        onClick={() => setOpen(true)}
+        aria-label={`Add a task to phase ${phaseNumber}`}
+        title="Add task"
+      >
+        +
+      </button>
+    );
+  }
+
+  return (
+    <form className={`${styles.editRow} ${styles.addTaskRow}`} onSubmit={submit}>
+      <span className={styles.addTaskMark} aria-hidden="true">+</span>
+      {/* Not disabled while saving, so focus stays here for the next task. */}
+      <input
+        ref={inputRef}
+        autoFocus
+        aria-label={`New task in phase ${phaseNumber}`}
+        placeholder="New task, Enter to add"
+        value={value}
+        maxLength={MAX_TASK_TEXT_LENGTH}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => { if (event.key === "Escape") close(); }}
+        onBlur={() => { if (!value.trim()) close(); }}
+      />
+    </form>
   );
 }
 
@@ -173,18 +272,6 @@ function AddForm({
       />
       <button type="submit" className={styles.editPrimary} disabled={busy || !value.trim()}>{label}</button>
     </form>
-  );
-}
-
-export function AddTaskForm({ phaseId, busy, onEdit }: { phaseId: string; busy: boolean; onEdit: EditRoadmap }) {
-  return (
-    <AddForm
-      label="Add task"
-      placeholder="New task"
-      maxLength={MAX_TASK_TEXT_LENGTH}
-      busy={busy}
-      onAdd={(text) => onEdit({ type: "addTask", phaseId, text })}
-    />
   );
 }
 

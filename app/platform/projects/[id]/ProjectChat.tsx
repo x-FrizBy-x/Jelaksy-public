@@ -15,7 +15,8 @@ import {
 } from "@/lib/project-planning";
 import { CHAT_DISABLED_MESSAGE } from "@/lib/chat-config";
 import { applyRoadmapEdit, tasksUncheckedBy, type RoadmapEdit } from "@/lib/roadmap-editing";
-import { AddPhaseForm, AddTaskForm, PhaseEditFields, TaskEditRow } from "./RoadmapEditor";
+import { AddPhaseForm, PhaseEditFields, TaskEditList } from "./RoadmapEditor";
+import { useDragReorder } from "./useDragReorder";
 import styles from "./ProjectChat.module.css";
 
 type Project = {
@@ -224,6 +225,18 @@ export default function ProjectChat({
   const editBusy = savingEdit || sending || updatingProgress !== null;
   // Legacy roadmaps get the same positional IDs the server assigns.
   const shownRoadmap = roadmap ? ensureRoadmapIds(roadmap) : null;
+  // In edit mode each phase's number is its drag handle.
+  const {
+    listRef: phaseListRef,
+    handleProps: phaseHandleProps,
+    shiftOf: phaseShiftOf,
+    draggingIndex: draggingPhase,
+  } = useDragReorder<HTMLOListElement>({
+    count: shownRoadmap?.phases.length ?? 0,
+    busy: editBusy,
+    onMove: (from, to) =>
+      void editRoadmap({ type: "movePhase", phaseId: shownRoadmap!.phases[from].id!, toIndex: to }),
+  });
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -460,22 +473,36 @@ export default function ProjectChat({
               </div>
               {editing && (
                 <p className={styles.editHint}>
-                  Rename tasks in place (Enter saves, Esc cancels). Changes save as you go, and the assistant sees them in the next message.
+                  Rename tasks in place (Enter saves, Esc cancels). Drag a bullet or phase number to reorder. Changes save as you go, and the assistant sees them in the next message.
                 </p>
               )}
-              <ol className={styles.phaseList}>
+              <ol className={styles.phaseList} ref={phaseListRef}>
                 {shownRoadmap.phases.map((phase, index) => {
                   const isCollapsed = !editing && !expandedPhases.has(index);
+                  const phaseShift = phaseShiftOf(index);
                   const doneTasks = phase.tasks.filter((_, taskIndex) =>
                     isRoadmapTaskComplete(phase, taskIndex)
                   ).length;
 
                   return (
                   <li
-                    className={`${styles.phase} ${phase.completed ? styles.phaseCompleted : ""} ${isCollapsed ? styles.phaseCollapsed : ""}`}
+                    className={`${styles.phase} ${phase.completed ? styles.phaseCompleted : ""} ${isCollapsed ? styles.phaseCollapsed : ""} ${editing && phaseShift !== null ? styles.dragShifting : ""} ${editing && draggingPhase === index ? styles.dragging : ""}`}
+                    style={editing && phaseShift ? { transform: `translateY(${phaseShift}px)` } : undefined}
                     key={phase.id}
                   >
-                    <span className={styles.phaseNumber}>{index + 1}</span>
+                    {editing ? (
+                      <button
+                        type="button"
+                        className={`${styles.phaseNumber} ${styles.phaseHandle}`}
+                        aria-label={`Reorder phase ${index + 1}: drag, or press the up and down arrow keys`}
+                        title="Drag to reorder"
+                        {...phaseHandleProps(index)}
+                      >
+                        {index + 1}
+                      </button>
+                    ) : (
+                      <span className={styles.phaseNumber}>{index + 1}</span>
+                    )}
                     {editing ? (
                     <div>
                       <PhaseEditFields
@@ -484,31 +511,18 @@ export default function ProjectChat({
                         number={index + 1}
                         title={phase.title}
                         description={phase.description}
-                        isFirst={index === 0}
-                        isLast={index === shownRoadmap.phases.length - 1}
                         busy={editBusy}
                         onEdit={editRoadmap}
                         onDelete={() => deletePhase(phase)}
                       />
-                      <ul className={styles.taskList}>
-                        {phase.tasks.map((task, taskIndex) => (
-                          <TaskEditRow
-                            key={`${phase.taskIds![taskIndex]}\n${task}`}
-                            phaseId={phase.id!}
-                            taskId={phase.taskIds![taskIndex]}
-                            label={`task ${taskIndex + 1} in phase ${index + 1}`}
-                            text={task}
-                            isFirst={taskIndex === 0}
-                            isLast={taskIndex === phase.tasks.length - 1}
-                            busy={editBusy}
-                            onEdit={editRoadmap}
-                            onDelete={() =>
-                              void editRoadmap({ type: "deleteTask", phaseId: phase.id!, taskId: phase.taskIds![taskIndex] })
-                            }
-                          />
-                        ))}
-                      </ul>
-                      <AddTaskForm phaseId={phase.id!} busy={editBusy} onEdit={editRoadmap} />
+                      <TaskEditList
+                        phaseId={phase.id!}
+                        phaseNumber={index + 1}
+                        tasks={phase.tasks}
+                        taskIds={phase.taskIds!}
+                        busy={editBusy}
+                        onEdit={editRoadmap}
+                      />
                     </div>
                     ) : (
                     <div>
