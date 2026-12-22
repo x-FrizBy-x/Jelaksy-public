@@ -50,17 +50,28 @@ describe("applyRoadmapEdit", () => {
   });
 
   it("moves a task with its completion", () => {
-    const result = apply({ type: "moveTask", phaseId: "p1", taskId: "t2", direction: -1 });
+    const result = apply({ type: "moveTask", phaseId: "p1", taskId: "t2", toIndex: 0 });
     expect(result.phases[0]).toMatchObject({ tasks: ["a2", "a1"], taskIds: ["t2", "t1"], taskCompletion: [true, true] });
   });
 
-  it("ignores a move past either end", () => {
-    const result = apply({ type: "movePhase", phaseId: "p1", direction: -1 });
+  it("clamps a task move past the end to the last place", () => {
+    const result = apply({ type: "moveTask", phaseId: "p1", taskId: "t1", toIndex: 9 });
+    expect(result.phases[0].taskIds).toEqual(["t2", "t1"]);
+  });
+
+  it("rejects a negative or fractional task index", () => {
+    for (const toIndex of [-1, 1.5]) {
+      expect(RoadmapEditSchema.safeParse({ type: "moveTask", phaseId: "p1", taskId: "t1", toIndex }).success).toBe(false);
+    }
+  });
+
+  it("leaves the order alone when a phase moves to its own place", () => {
+    const result = apply({ type: "movePhase", phaseId: "p1", toIndex: 0 });
     expect(result.phases.map((p) => p.id)).toEqual(["p1", "p2"]);
   });
 
   it("moves a phase", () => {
-    const result = apply({ type: "movePhase", phaseId: "p1", direction: 1 });
+    const result = apply({ type: "movePhase", phaseId: "p1", toIndex: 1 });
     expect(result.phases.map((p) => p.id)).toEqual(["p2", "p1"]);
   });
 
@@ -112,6 +123,6 @@ describe("RoadmapEditSchema", () => {
     expect(RoadmapEditSchema.safeParse({ type: "addTask", phaseId: "p1", text: "   " }).success).toBe(false);
     expect(RoadmapEditSchema.safeParse({ type: "addTask", phaseId: "p1", text: "x".repeat(301) }).success).toBe(false);
     expect(RoadmapEditSchema.safeParse({ type: "deletePhase", phaseId: "p1", extra: 1 }).success).toBe(false);
-    expect(RoadmapEditSchema.safeParse({ type: "movePhase", phaseId: "p1", direction: 2 }).success).toBe(false);
+    expect(RoadmapEditSchema.safeParse({ type: "movePhase", phaseId: "p1", toIndex: -1 }).success).toBe(false);
   });
 });

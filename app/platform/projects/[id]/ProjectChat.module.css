@@ -1202,6 +1202,131 @@
   margin: 0 0 6px;
 }
 
+/* In edit mode the bullet is the drag handle, so the list's own marker goes. */
+.taskEditList {
+  list-style: none;
+  padding-left: 0;
+}
+
+.dragHandle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragHandle span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #9fb4cc;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.dragHandle:not(:disabled):hover span,
+.dragHandle:focus-visible span {
+  background: #dff8ff;
+  transform: scale(1.35);
+}
+
+.dragHandle:focus-visible {
+  outline: 1px solid rgba(112, 223, 255, 0.5);
+}
+
+.dragHandle:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+/* While a drag is on, the other rows slide into place; the dragged one tracks the pointer. */
+.dragShifting {
+  position: relative;
+  transition: transform 150ms ease;
+}
+
+.dragging {
+  z-index: 1;
+  border-radius: var(--radius-md);
+  background: #0b1728;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  transition: none;
+}
+
+.dragging .dragHandle,
+.dragging .phaseHandle {
+  cursor: grabbing;
+}
+
+.dragging .editRow input {
+  border-color: rgba(112, 223, 255, 0.5);
+}
+
+/* The phase number doubles as the phase's drag handle in edit mode. */
+.phaseHandle {
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 0.65rem;
+  cursor: grab;
+  touch-action: none;
+}
+
+.phaseHandle:not(:disabled):hover,
+.phaseHandle:focus-visible {
+  border-color: rgba(112, 223, 255, 0.55);
+  color: #dff8ff;
+  outline: 0;
+}
+
+.phaseHandle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Add a task: a small "+" in the bullet column that opens an inline field. */
+.addTaskButton,
+.addTaskMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: #7f95ae;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.addTaskButton {
+  padding: 0;
+  border: 1px dashed rgba(151, 190, 225, 0.22);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.addTaskButton:not(:disabled):hover,
+.addTaskButton:focus-visible {
+  border-color: rgba(112, 223, 255, 0.55);
+  color: #dff8ff;
+  outline: 0;
+}
+
+.addTaskButton:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.addTaskRow {
+  margin: 0 36px 0 0;
+}
+
 .editControls {
   display: inline-flex;
   flex: none;
