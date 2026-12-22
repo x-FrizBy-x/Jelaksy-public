@@ -16,14 +16,23 @@ const sections: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Your name and email address, and a hashed version of your password if you set one.
-          If you sign in with Google or GitHub, we store the account ID and email address the
-          provider shares with us, never your password there.
+          Your name, email address and plan, and a hashed version of your password if you set
+          one. If you sign in with Google or GitHub, we store that provider&apos;s ID for your
+          account, never your password there. We use the email address the provider shares to
+          find your Jelaksy account, and when it creates a new one, we take your name from it
+          too. While we wait for you to confirm a new Google or GitHub connection by email, we
+          also keep the provider account&apos;s ID and, for GitHub, your username, for up to 24
+          hours.
         </p>
         <p>
           The projects you create: their names, descriptions, roadmaps, task progress and the
           chat with the planning assistant. We also keep a count of how much of the assistant
           you used recently, so we can apply the limits of your plan.
+        </p>
+        <p>
+          To stop password guessing and email abuse, we record the email address and IP address
+          of failed sign-ins and of each request to register, resend a verification link or
+          reset a password. These records are kept for about 15 minutes.
         </p>
       </>
     ),
@@ -45,9 +54,11 @@ const sections: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <p>
         Messages you send to the planning assistant, together with your project&apos;s name,
-        description and roadmap, are sent to an AI model provider to produce a reply. Account
-        emails are delivered by an email service, and your data is kept in a hosted database.
-        These services handle it on our behalf and only for those purposes.
+        description, roadmap and up to 20 of its earlier chat messages, are sent to an AI model
+        provider to produce a reply. Account emails are delivered by Resend, and your data is
+        kept in a Neon PostgreSQL database. The service that hosts the site keeps standard
+        request logs, which include IP addresses. These services handle your data on our behalf
+        and only for those purposes.
       </p>
     ),
   },
