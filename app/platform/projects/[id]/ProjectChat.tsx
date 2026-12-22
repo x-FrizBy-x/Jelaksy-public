@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Markdown from "react-markdown";
 import {
+  ensureRoadmapIds,
   isRoadmapPhaseComplete,
   isRoadmapTaskComplete,
   normalizeRoadmapTaskProgress,
@@ -13,6 +14,8 @@ import {
   type ProjectRoadmap,
 } from "@/lib/project-planning";
 import { CHAT_DISABLED_MESSAGE } from "@/lib/chat-config";
+import { applyRoadmapEdit, tasksUncheckedBy, type RoadmapEdit } from "@/lib/roadmap-editing";
+import { AddPhaseForm, AddTaskForm, PhaseEditFields, TaskEditRow } from "./RoadmapEditor";
 import styles from "./ProjectChat.module.css";
 
 type Project = {
@@ -41,6 +44,9 @@ export default function ProjectChat({
   const [sending, setSending] = useState(false);
   const [updatingProgress, setUpdatingProgress] = useState<string | null>(null);
   const [roadmapError, setRoadmapError] = useState("");
+  // Hand-editing mode for the roadmap, and whether an edit is being saved.
+  const [editing, setEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
@@ -153,6 +159,71 @@ export default function ProjectChat({
       setUpdatingProgress(null);
     }
   }
+
+  // Applies one hand edit optimistically, then saves it. Asks first when the
+  // edit would un-check finished tasks (tasks complete in order).
+  async function editRoadmap(edit: RoadmapEdit): Promise<boolean> {
+    if (savingEdit || sending || updatingProgress !== null) return false;
+
+    const previousRoadmap = roadmap;
+    const optimistic = applyRoadmapEdit(previousRoadmap, edit, project.name);
+    if (!optimistic.ok) {
+      setRoadmapError(optimistic.message);
+      return false;
+    }
+    const unchecked = tasksUncheckedBy(previousRoadmap, optimistic.roadmap);
+    if (
+      unchecked > 0 &&
+      !window.confirm(
+        `Tasks are done in order, so this un-checks ${unchecked} finished task${unchecked === 1 ? "" : "s"} after it. Continue?`
+      )
+    ) {
+      return false;
+    }
+
+    setRoadmap(optimistic.roadmap);
+    setSavingEdit(true);
+    setRoadmapError("");
+
+    try {
+      const response = await fetch(`/api/projects/${project.id}/roadmap`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(edit),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not save the change.");
+      }
+
+      setRoadmap(data.roadmap);
+      return true;
+    } catch (editError) {
+      console.error("Failed to edit roadmap:", editError);
+      setRoadmap(previousRoadmap);
+      setRoadmapError(
+        editError instanceof Error ? editError.message : "Could not save the change. Please try again."
+      );
+      return false;
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function deletePhase(phase: { id?: string; title: string; tasks: string[] }) {
+    if (
+      phase.tasks.length > 0 &&
+      !window.confirm(`Delete the phase "${phase.title}" and its ${phase.tasks.length} task${phase.tasks.length === 1 ? "" : "s"}?`)
+    ) {
+      return;
+    }
+    void editRoadmap({ type: "deletePhase", phaseId: phase.id! });
+  }
+
+  const editBusy = savingEdit || sending || updatingProgress !== null;
+  // Legacy roadmaps get the same positional IDs the server assigns.
+  const shownRoadmap = roadmap ? ensureRoadmapIds(roadmap) : null;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -320,18 +391,22 @@ export default function ProjectChat({
             <span className={styles.roadmapIcon} aria-hidden="true" />
             <div>
               <h2>Your roadmap</h2>
-              <p>{roadmap ? `${roadmap.phases.length} phases` : "Takes shape as you chat"}</p>
+              <p>
+                {roadmap
+                  ? `${roadmap.phases.length} phase${roadmap.phases.length === 1 ? "" : "s"}`
+                  : "Takes shape as you chat"}
+              </p>
             </div>
           </div>
 
-          {roadmap ? (
+          {shownRoadmap ? (
             <div className={styles.roadmapContent}>
               <p className={styles.roadmapKicker}>PROJECT ROADMAP</p>
-              <h3>{roadmap.title}</h3>
-              <p className={styles.roadmapSummary}>{roadmap.summary}</p>
+              <h3>{shownRoadmap.title}</h3>
+              <p className={styles.roadmapSummary}>{shownRoadmap.summary}</p>
               {(() => {
-                const total = roadmap.phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
-                const done = roadmap.phases.reduce(
+                const total = shownRoadmap.phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
+                const done = shownRoadmap.phases.reduce(
                   (sum, phase) =>
                     sum + phase.tasks.filter((_, t) => isRoadmapTaskComplete(phase, t)).length,
                   0
@@ -360,20 +435,37 @@ export default function ProjectChat({
               <div className={styles.roadmapActions}>
                 <button
                   type="button"
+                  aria-pressed={editing}
+                  onClick={() => {
+                    setEditing(!editing);
+                    setRoadmapError("");
+                  }}
+                >
+                  {editing ? "Done editing" : "Edit roadmap"}
+                </button>
+                {!editing && (
+                <button
+                  type="button"
                   onClick={() =>
                     setExpandedPhases(
                       expandedPhases.size === 0
-                        ? new Set(roadmap.phases.map((_, i) => i))
+                        ? new Set(shownRoadmap.phases.map((_, i) => i))
                         : new Set()
                     )
                   }
                 >
                   {expandedPhases.size === 0 ? "Expand all" : "Collapse all"}
                 </button>
+                )}
               </div>
+              {editing && (
+                <p className={styles.editHint}>
+                  Rename tasks in place (Enter saves, Esc cancels). Changes save as you go, and the assistant sees them in the next message.
+                </p>
+              )}
               <ol className={styles.phaseList}>
-                {roadmap.phases.map((phase, index) => {
-                  const isCollapsed = !expandedPhases.has(index);
+                {shownRoadmap.phases.map((phase, index) => {
+                  const isCollapsed = !editing && !expandedPhases.has(index);
                   const doneTasks = phase.tasks.filter((_, taskIndex) =>
                     isRoadmapTaskComplete(phase, taskIndex)
                   ).length;
@@ -381,9 +473,44 @@ export default function ProjectChat({
                   return (
                   <li
                     className={`${styles.phase} ${phase.completed ? styles.phaseCompleted : ""} ${isCollapsed ? styles.phaseCollapsed : ""}`}
-                    key={`${index}-${phase.title}`}
+                    key={phase.id}
                   >
                     <span className={styles.phaseNumber}>{index + 1}</span>
+                    {editing ? (
+                    <div>
+                      <PhaseEditFields
+                        key={`${phase.title}\n${phase.description}`}
+                        phaseId={phase.id!}
+                        number={index + 1}
+                        title={phase.title}
+                        description={phase.description}
+                        isFirst={index === 0}
+                        isLast={index === shownRoadmap.phases.length - 1}
+                        busy={editBusy}
+                        onEdit={editRoadmap}
+                        onDelete={() => deletePhase(phase)}
+                      />
+                      <ul className={styles.taskList}>
+                        {phase.tasks.map((task, taskIndex) => (
+                          <TaskEditRow
+                            key={`${phase.taskIds![taskIndex]}\n${task}`}
+                            phaseId={phase.id!}
+                            taskId={phase.taskIds![taskIndex]}
+                            label={`task ${taskIndex + 1} in phase ${index + 1}`}
+                            text={task}
+                            isFirst={taskIndex === 0}
+                            isLast={taskIndex === phase.tasks.length - 1}
+                            busy={editBusy}
+                            onEdit={editRoadmap}
+                            onDelete={() =>
+                              void editRoadmap({ type: "deleteTask", phaseId: phase.id!, taskId: phase.taskIds![taskIndex] })
+                            }
+                          />
+                        ))}
+                      </ul>
+                      <AddTaskForm phaseId={phase.id!} busy={editBusy} onEdit={editRoadmap} />
+                    </div>
+                    ) : (
                     <div>
                       <div className={styles.phaseHeading}>
                         <h4>
@@ -416,7 +543,7 @@ export default function ProjectChat({
                       <ul className={styles.taskList}>
                         {phase.tasks.map((task, taskIndex) => {
                           const completed = isRoadmapTaskComplete(phase, taskIndex);
-                          const previousTasksComplete = roadmap.phases
+                          const previousTasksComplete = shownRoadmap.phases
                             .slice(0, index)
                             .every((previousPhase) =>
                               previousPhase.tasks.every((_, previousTaskIndex) =>
@@ -434,7 +561,7 @@ export default function ProjectChat({
                           return (
                             <li
                               className={`${styles.taskItem} ${completed ? styles.taskCompleted : ""}`}
-                              key={`${taskIndex}-${task}`}
+                              key={phase.taskIds![taskIndex]}
                             >
                               <label className={styles.taskCompletion}>
                                 <input
@@ -458,16 +585,26 @@ export default function ProjectChat({
                       </ul>
                       </div>
                     </div>
+                    )}
                   </li>
                   );
                 })}
               </ol>
+              {editing && <AddPhaseForm busy={editBusy} onEdit={editRoadmap} />}
             </div>
           ) : (
             <div className={styles.roadmapEmpty}>
               <div className={styles.orbit} aria-hidden="true"><span /></div>
               <h3>Your roadmap starts here.</h3>
-              <p>Start chatting to create phases and turn the idea into actionable steps.</p>
+              <p>Start chatting to create phases and turn the idea into actionable steps, or write the first phase yourself.</p>
+              {roadmapError && <p className={styles.error} role="alert">{roadmapError}</p>}
+              {editing ? (
+                <AddPhaseForm busy={editBusy} onEdit={editRoadmap} />
+              ) : (
+                <button type="button" className={styles.suggestion} onClick={() => setEditing(true)}>
+                  Write it yourself <span>→</span>
+                </button>
+              )}
             </div>
           )}
         </aside>
