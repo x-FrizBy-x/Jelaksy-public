@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 // A plain-language default notice that describes what the app actually does.
-// Review it (and add a legal contact) before launching to real users.
+// Review it before launching to real users.
 const sections: { id: string; title: string; body: React.ReactNode }[] = [
   {
     id: "collect",
@@ -79,9 +79,10 @@ const sections: { id: string; title: string; body: React.ReactNode }[] = [
     title: "Questions",
     body: (
       <p>
-        If you have a question about your data, reach us through the{" "}
-        <Link href="/contact">contact page</Link>. If this notice changes, we&apos;ll update the
-        date at the top of this page.
+        If you have a question about your data or want it removed, email{" "}
+        <a href="mailto:gordieievoleksandr17@gmail.com">gordieievoleksandr17@gmail.com</a> or
+        use the <Link href="/contact">contact page</Link>. If this notice changes, we&apos;ll
+        update the date at the top of this page.
       </p>
     ),
   },
@@ -91,7 +92,7 @@ export default function Privacy() {
   return (
     <SecondaryPage
       title="Privacy"
-      eyebrow="Last updated December 4, 2026"
+      eyebrow="Last updated December 22, 2026"
       description="What Jelaksy stores about you, why, and how to remove it. Written in plain language."
     >
       <div className="privacy-notice">
