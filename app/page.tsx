@@ -1,19 +1,9 @@
 import Link from "next/link";
-import {navItems} from "@/components/constants";
 import SiteHeader from "@/components/SiteHeader";
-import PlanetMark, {ArrowIcon} from "@/components/objects";
+import SiteFooter from "@/components/SiteFooter";
+import {ArrowIcon} from "@/components/objects";
 
 
-
-// Footer brand: scrolls back to the top of the landing page.
-function Brand() {
-	return (
-		<a className="brand" href="#top" aria-label="Back to top">
-			<PlanetMark />
-			<span>Jelaksy</span>
-		</a>
-	);
-}
 
 // Static, decorative picture of the product: a chat on the left, the
 // roadmap it produced on the right. Mirrors the real project page.
@@ -30,7 +20,7 @@ function ProductPreview() {
 					<p className="lp-label">Planning assistant</p>
 					<div className="lp-msg lp-msg-user">I want to ship a small roguelike on Steam by summer. Solo, evenings only.</div>
 					<div className="lp-msg">
-						Great scope for solo work. I split it into <strong>4 phases</strong>, starting with a playable core loop so you can test the fun early.
+						Great scope for solo work. I split it into 4 phases, starting with a playable core loop so you can test the fun early.
 					</div>
 					<div className="lp-msg lp-msg-user">Can we fit a demo for Next Fest?</div>
 					<div className="lp-typing"><i /><i /><i /></div>
@@ -42,17 +32,17 @@ function ProductPreview() {
 					<div className="lp-progress"><span>4 of 10 tasks</span><b>40%</b><div><i /></div></div>
 					<ol>
 						<li className="lp-phase lp-phase-done">
-							<span>01</span><div><strong>Core loop</strong><small>3/3</small>
+							<span>1</span><div><strong>Core loop</strong><small>3/3</small>
 								<ul><li className="done">Movement and combat</li><li className="done">One enemy type</li><li className="done">Run reset</li></ul>
 							</div>
 						</li>
 						<li className="lp-phase lp-phase-active">
-							<span>02</span><div><strong>Demo build</strong><small>1/3</small>
+							<span>2</span><div><strong>Demo build</strong><small>1/3</small>
 								<ul><li className="done">Three handmade rooms</li><li>Steam page draft</li><li>Next Fest sign-up</li></ul>
 							</div>
 						</li>
-						<li className="lp-phase"><span>03</span><div><strong>Content</strong><small>0/2</small></div></li>
-						<li className="lp-phase"><span>04</span><div><strong>Launch</strong><small>0/2</small></div></li>
+						<li className="lp-phase"><span>3</span><div><strong>Content</strong><small>0/2</small></div></li>
+						<li className="lp-phase"><span>4</span><div><strong>Launch</strong><small>0/2</small></div></li>
 					</ol>
 				</div>
 			</div>
@@ -61,9 +51,9 @@ function ProductPreview() {
 }
 
 const steps = [
-	{ n: "01", title: "Describe your idea", text: "Name the project and say what you want to build, in a sentence or a page." },
-	{ n: "02", title: "Shape it in a chat", text: "The assistant drafts a phased roadmap, then reworks it as you add constraints, deadlines and questions." },
-	{ n: "03", title: "Work through it", text: "Check tasks off in order. Phases complete themselves, and progress shows how far you have come." },
+	{ n: "1", title: "Describe your idea", text: "Name the project and say what you want to build, in a sentence or a page." },
+	{ n: "2", title: "Shape it in a chat", text: "The assistant drafts a phased roadmap, then reworks it as you add constraints, deadlines and questions." },
+	{ n: "3", title: "Work through it", text: "Check tasks off in order. Phases complete themselves, and progress shows how far you have come." },
 ];
 
 // 20px line icons for the feature cards (stroke uses currentColor).
@@ -107,7 +97,7 @@ export default function Home() {
 			<section className="lp-section" id="how" aria-labelledby="how-title">
 				<div className="lp-section-head">
 					<span className="eyebrow"><i /> How it works</span>
-					<h2 id="how-title">From first thought to <em>finished</em></h2>
+					<h2 id="how-title">From first thought to finished</h2>
 				</div>
 				<ol className="lp-steps">
 					{steps.map((step) => (
@@ -123,7 +113,7 @@ export default function Home() {
 			<section className="lp-section" aria-labelledby="features-title">
 				<div className="lp-section-head">
 					<span className="eyebrow"><i /> Why Jelaksy</span>
-					<h2 id="features-title">Planning that keeps <em>moving</em></h2>
+					<h2 id="features-title">Planning that keeps moving</h2>
 				</div>
 				<div className="lp-features">
 					{features.map((feature) => (
@@ -140,7 +130,7 @@ export default function Home() {
 				<div className="lp-pricing">
 					<div>
 						<span className="eyebrow"><i /> Pricing</span>
-						<h2>Start <em>free</em>, upgrade when you grow</h2>
+						<h2>Start free, upgrade when you grow</h2>
 						<p>The Basic plan is free forever with up to 2 projects. Pro and Ultra add more projects and a bigger AI chat allowance.</p>
 					</div>
 					<div className="lp-pricing-actions">
@@ -155,14 +145,12 @@ export default function Home() {
 				<div className="cta-copy">
 					<span className="eyebrow">
 						<i /> Your next chapter starts here
-						</span><h2>Ready to <em>explore?</em></h2>
+						</span><h2>Ready to explore?</h2>
 						<Link className="button button-primary" href="/authorization?mode=register">Get Started <ArrowIcon /></Link>
 						</div>
 			</section>
 
-			<footer className="site-footer" id="footer">
-				<Brand /><div className="footer-links">{navItems.map(([label, href]) => <a href={href} key={href}>{label}</a>)}<Link href="/privacy">Privacy</Link></div><span className="copyright">© 2026 Jelaksy</span>
-			</footer>
+			<SiteFooter brandHref="#top" />
 		</main>
 	);
 }

@@ -383,7 +383,7 @@ export default function ProjectChat({
                     className={`${styles.phase} ${phase.completed ? styles.phaseCompleted : ""} ${isCollapsed ? styles.phaseCollapsed : ""}`}
                     key={`${index}-${phase.title}`}
                   >
-                    <span className={styles.phaseNumber}>{String(index + 1).padStart(2, "0")}</span>
+                    <span className={styles.phaseNumber}>{index + 1}</span>
                     <div>
                       <div className={styles.phaseHeading}>
                         <h4>

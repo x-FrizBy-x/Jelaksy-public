@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowIcon } from "@/components/objects";
 import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
 
 export default function SecondaryPage({
   title,
@@ -23,6 +24,7 @@ export default function SecondaryPage({
       <p className="secondary-description">{description}</p>
       {children && <div className="secondary-content">{children}</div>}
       <Link className="button button-primary" href="/">Return home <ArrowIcon /></Link>
+      <SiteFooter />
     </main>
   );
 }
