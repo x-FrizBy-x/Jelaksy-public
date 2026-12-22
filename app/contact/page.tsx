@@ -28,6 +28,14 @@ export default function Page() {
           <strong>LinkedIn</strong>
           <small>Connect with me on LinkedIn</small>
         </a>
+        <a
+          className="contact-link-card"
+          href="mailto:gordieievoleksandr17@gmail.com"
+        >
+          <span>WRITE</span>
+          <strong>Email</strong>
+          <small>gordieievoleksandr17@gmail.com</small>
+        </a>
       </div>
     </SecondaryPage>
   );
