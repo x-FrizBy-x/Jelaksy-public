@@ -17,7 +17,7 @@ export default function About() {
       </section>
       <div className="secondary-card-grid">
         <article className="secondary-card">
-          <span>01 / Start with context</span>
+          <span>1 / Start with context</span>
           <h3>Describe the idea</h3>
           <p>
             Give your project a name and description so the roadmap starts from
@@ -25,7 +25,7 @@ export default function About() {
           </p>
         </article>
         <article className="secondary-card">
-          <span>02 / Shape the path</span>
+          <span>2 / Shape the path</span>
           <h3>Build a roadmap</h3>
           <p>
             Work with the planning assistant to explore the idea and organize
@@ -33,7 +33,7 @@ export default function About() {
           </p>
         </article>
         <article className="secondary-card">
-          <span>03 / Keep moving</span>
+          <span>3 / Keep moving</span>
           <h3>Track your progress</h3>
           <p>
             Mark phases complete as you go and return to your saved roadmap

@@ -4,6 +4,7 @@ import Link from "next/link";
 import {useState} from "react";
 import {ArrowIcon} from "@/components/objects";
 import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
 import type { UserPlan } from "@/app/generated/prisma/client";
 
 	type Plan = {
@@ -97,7 +98,7 @@ import type { UserPlan } from "@/app/generated/prisma/client";
 
 				<section className="pricing-content" aria-labelledby="pricing-title">
 					<span className="eyebrow"><i /> Plans for your next chapter</span>
-					<h1 id="pricing-title">Choose your <em>way</em></h1>
+					<h1 id="pricing-title">Choose your way</h1>
 					<p className="pricing-intro">Start with the space you need today. Change plans as your ideas grow</p>
 
 					<div className="plan-tabs" role="tablist" aria-label="Plan type">
@@ -130,6 +131,7 @@ import type { UserPlan } from "@/app/generated/prisma/client";
 						))}
 					</div>
 				</section>
+				<SiteFooter />
 			</main>
 		);
 }

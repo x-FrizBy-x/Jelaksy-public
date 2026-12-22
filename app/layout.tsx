@@ -12,8 +12,8 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-// Accent face for the highlighted words in headings (`<em>`), drawn with the
-// accent gradient. Variable font, so no weight list is needed.
+// Accent face for the gradient hero headline and for numeric figures.
+// Variable font, so no weight list is needed.
 const spaceGrotesk = Space_Grotesk({
   variable: "--font-space-grotesk",
   subsets: ["latin"],

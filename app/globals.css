@@ -54,7 +54,7 @@ body {
 }
 h1, h2, h3 { font-weight: 500; text-wrap: balance; }
 p { text-wrap: pretty; }
-/* Accent words in headings: Space Grotesk, upright, filled with the accent gradient. */
+/* The hero headline (and any <em> in a heading): Space Grotesk, upright, filled with the accent gradient. */
 :is(h1, h2, h3) em, .hero h1 span {
   -webkit-background-clip: text;
   background-clip: text;
@@ -210,6 +210,9 @@ a { color: inherit; text-decoration: none; }
 .placeholder-glow { background: #1268a1; border-radius: 50%; filter: blur(80px); height: 260px; opacity: .2; position: absolute; width: 260px; }
 .placeholder-page > * { position: relative; }.placeholder-page h1 { font-size: clamp(44px, 7vw, 76px); font-weight: 500; letter-spacing: var(--tracking-tight); line-height: 1; margin: 24px 0; }.placeholder-page p { color: var(--muted); margin: 0 0 32px; }
 .placeholder-page > .secondary-description { line-height: 1.75; max-width: 560px; }
+/* The shared footer (components/SiteFooter.tsx) on the secondary and pricing pages. */
+.placeholder-page > .site-footer, .pricing-page > .site-footer { align-self: stretch; border-top: 1px solid var(--line); text-align: left; width: 100%; }
+.placeholder-page > .site-footer { margin-top: 72px; }
 .secondary-content { margin: 16px auto 34px; max-width: 900px; text-align: left; width: 100%; }
 .secondary-content h2 { color: #e1f1fb; font-size: clamp(24px, 3vw, 34px); font-weight: 450; letter-spacing: var(--tracking-snug); line-height: 1.2; margin: 0 0 14px; }
 .secondary-content > section > p { line-height: 1.8; margin-bottom: 0; max-width: 720px; }
