@@ -17,6 +17,7 @@ import { CHAT_DISABLED_MESSAGE } from "@/lib/chat-config";
 import { applyRoadmapEdit, tasksUncheckedBy, type RoadmapEdit } from "@/lib/roadmap-editing";
 import { AddPhaseForm, PhaseEditFields, TaskEditList } from "./RoadmapEditor";
 import { useDragReorder } from "./useDragReorder";
+import ProjectDetailsForm, { type ProjectDetails } from "./ProjectDetailsForm";
 import styles from "./ProjectChat.module.css";
 
 type Project = {
@@ -37,6 +38,12 @@ export default function ProjectChat({
   chatEnabled: boolean;
 }) {
   const [messages, setMessages] = useState(initialMessages);
+  // Name and description can be edited on this page.
+  const [details, setDetails] = useState<ProjectDetails>({
+    name: project.name,
+    description: project.description,
+  });
+  const [editingDetails, setEditingDetails] = useState(false);
   const [roadmap, setRoadmap] = useState(
     initialRoadmap ? normalizeRoadmapTaskProgress(initialRoadmap) : initialRoadmap
   );
@@ -167,7 +174,7 @@ export default function ProjectChat({
     if (savingEdit || sending || updatingProgress !== null) return false;
 
     const previousRoadmap = roadmap;
-    const optimistic = applyRoadmapEdit(previousRoadmap, edit, project.name);
+    const optimistic = applyRoadmapEdit(previousRoadmap, edit, details.name);
     if (!optimistic.ok) {
       setRoadmapError(optimistic.message);
       return false;
@@ -276,10 +283,36 @@ export default function ProjectChat({
       <section className={styles.projectHeading}>
         <div className={styles.projectTitle}>
           <p className={styles.eyebrow}>PROJECT WORKSPACE</p>
-          <h1>{project.name}</h1>
+          {editingDetails ? (
+            <ProjectDetailsForm
+              projectId={project.id}
+              details={details}
+              onCancel={() => setEditingDetails(false)}
+              onSaved={(saved) => {
+                setDetails(saved);
+                setEditingDetails(false);
+                // Server components (dashboard, this page) pick up the new name.
+                router.refresh();
+              }}
+            />
+          ) : (
+            <>
+              <h1>{details.name}</h1>
+              <p className={styles.projectDescription}>{details.description}</p>
+            </>
+          )}
         </div>
         <div className={styles.headingActions}>
           <Link href="/platform" className={styles.backLink}>← Back to projects</Link>
+          {!editingDetails && (
+            <button
+              className={styles.editDetailsButton}
+              type="button"
+              onClick={() => setEditingDetails(true)}
+            >
+              Edit details
+            </button>
+          )}
           <button
             className={styles.deleteButton}
             type="button"
@@ -642,7 +675,7 @@ export default function ProjectChat({
             <p className={styles.eyebrow}>THIS CANNOT BE UNDONE</p>
             <h2 id="delete-project-title">Delete this project?</h2>
             <p id="delete-project-description">
-              This will permanently delete <strong>{project.name}</strong>, including its roadmap and conversation.
+              This will permanently delete <strong>{details.name}</strong>, including its roadmap and conversation.
             </p>
             {error && <p className={styles.deleteError} role="alert">{error}</p>}
             <div className={styles.deleteDialogActions}>
