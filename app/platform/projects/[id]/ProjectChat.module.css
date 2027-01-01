@@ -1422,7 +1422,8 @@
   flex: 1 1 auto;
 }
 
-.projectDescription {
+/* Scoped under .projectTitle to win over the global `.placeholder-page p`. */
+.projectTitle .projectDescription {
   display: -webkit-box;
   max-width: 72ch;
   margin: 10px 0 0;
@@ -1503,6 +1504,14 @@
 .detailsForm .editHint,
 .detailsForm .error {
   margin: 0;
+}
+
+.detailsForm .editHint {
+  color: #7f93ab;
+}
+
+.detailsForm .error {
+  color: #ffaaa9;
 }
 
 .detailsForm .editSaveRow {
