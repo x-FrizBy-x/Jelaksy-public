@@ -1416,3 +1416,95 @@
 .roadmapEmpty .error {
   margin: 14px 0 0;
 }
+
+/* Project name/description in the heading, and their inline editor. */
+.projectTitle {
+  flex: 1 1 auto;
+}
+
+.projectDescription {
+  display: -webkit-box;
+  max-width: 72ch;
+  margin: 10px 0 0;
+  overflow: hidden;
+  color: #9aacc2;
+  font-size: 0.86rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.editDetailsButton {
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.editDetailsButton:hover {
+  border-color: rgba(142, 220, 255, 0.55);
+  background: rgba(142, 220, 255, 0.08);
+}
+
+.detailsForm {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+}
+
+.detailsForm label {
+  display: grid;
+  gap: 6px;
+}
+
+.detailsForm label > span {
+  color: #9fb4cc;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.detailsForm input,
+.detailsForm textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 11px;
+  border: 1px solid rgba(151, 190, 225, 0.16);
+  border-radius: var(--radius-md);
+  background: rgba(5, 12, 24, 0.55);
+  color: #e6f2ff;
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.detailsForm input {
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+
+.detailsForm textarea {
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.detailsForm input:focus,
+.detailsForm textarea:focus {
+  border-color: rgba(112, 223, 255, 0.5);
+  outline: 0;
+}
+
+.detailsForm .editHint,
+.detailsForm .error {
+  margin: 0;
+}
+
+.detailsForm .editSaveRow {
+  justify-content: flex-start;
+}
